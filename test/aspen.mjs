@@ -1,7 +1,7 @@
 // Aspen reader against canned Search API answers. No live catalog is contacted.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { libFromUrl, plan, page, recordTemplate, libraryName } from "../readers/aspen.mjs";
+import { libFromUrl, plan, page, recordTemplate, libraryName, evidence as readerEvidence } from "../readers/aspen.mjs";
 import { evidence } from "../readers/evidence.mjs";
 
 const LIB = libFromUrl("https://roxbury.aspendiscovery.org/?browseCategory=x");
@@ -235,6 +235,22 @@ test("evidence() leaves a body with no address unchanged", () => {
 
 test("evidence() does not redact a dotted version string", () => {
   assert.equal(evidence(503, null, "Aspen 26.10.00.47 answered"), ' [status 503; body: "Aspen 26.10.00.47 answered"]');
+});
+
+// The reader keeps its own copy of the formatter; this pins the two together so either one drifting is a failure.
+const hdr = obj => new Map(Object.entries(obj));
+const PARITY = [
+  ["an IPv4 body", [502, null, "gateway 203.0.113.9 refused"]],
+  ["a compressed IPv6 body", [502, null, "gateway 2001:db8::1 refused"]],
+  ["a body over 200 characters", [500, null, "x".repeat(240) + " tail"]],
+  ["a body with no address", [503, hdr({ server: "Apache" }), "the catalog did not answer"]],
+  ["absent headers", [429, null, ""]],
+  ["a retry-after and cf-ray pair", [429, hdr({ "retry-after": " 120 ", "cf-ray": "8f9d0c0" }), "slow down"]],
+];
+test("evidence() in the reader matches the exported copy", () => {
+  for (const [name, [status, headers, body]] of PARITY) {
+    assert.deepEqual(readerEvidence(status, headers, body), evidence(status, headers, body), name);
+  }
 });
 
 test("libraryName reads a title that names the library and ignores a wall", async () => {

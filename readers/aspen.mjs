@@ -23,7 +23,7 @@ const IPV6 = new RegExp(
 );
 const redact = s => s.replace(IPV6, "<address>").replace(IPV4, "<address>");
 
-function evidence(status, headers, body) {
+export function evidence(status, headers, body) {
   const parts = [];
   if (status != null) parts.push("status " + status);
   for (const [name, label] of HEADERS) {

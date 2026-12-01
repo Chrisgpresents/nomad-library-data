@@ -96,9 +96,9 @@ Live attempts from this machine (mobile IPv6 egress; IPv4 also tried):
 | `/Search/Results?...&filter[]=format:"DVD"`, ordinary page | HTTP 429, `Retry-After: 21`, the same page |
 | `/robots.txt` | HTTP 200, `User-agent: * / Allow: /` (AI-training bots are disallowed) |
 
-**No live copy has been produced from this egress.** The copier run stopped on `HTTP 403 from wwpl.oslri.net`; the
-earlier count probes stopped on 429. Whether a GitHub Actions runner is treated differently is unmeasured. The first
-successful copy is the thing that settles label spelling, page size, deep paging, and real cost.
+**No live copy has been produced.** The copier run stopped on `HTTP 403 from wwpl.oslri.net`; the earlier count
+probes stopped on 429, and a GitHub-hosted runner got the same refusal (below). The first successful copy is the
+thing that settles label spelling, page size, deep paging, and real cost.
 
 The strongest measurement so far is the copier's own client:
 
@@ -116,9 +116,28 @@ Exit code 6 after about one second. Nothing was copied and no state file was wri
 the library fails at once. `--dry` also suppresses `status.json` and `index.json`.
 
 The API is refused by Aspen's own rule, and the very first public `Search/Results` request is refused too, before any
-body is read. Page mode therefore cannot be exercised from an ordinary host. The earlier 429 readings were the same
-block easing off between probes, not a rate limit to wait out. The one untested path is a GitHub Actions runner
-address, which is the only way this reader gets proven or ruled out.
+body is read. Page mode therefore cannot be exercised from an ordinary host; the earlier 429 readings were the same
+block easing off between probes, not a rate limit to wait out.
+
+**The GitHub Actions runner was tested once, on 12.01.26, and refused too.** A push to the owner's repo was denied
+(`Permission to Chrisgpresents/nomad-library-data.git denied to daxtron2`, HTTP 403, pull only). With permission to
+fork, the probe branch `probe/oslri` (1079604) was pushed once to `https://github.com/daxtron2/nomad-library-data`,
+and the workflow ran there, not in the owner's repo. Run 46595856687's job failed in 7 seconds (9 from create to
+finish), and its artifact says:
+
+```
+STAGE A: node readers/try-aspen.mjs https://wwpl.oslri.net/
+STAGE A out: wwpl.oslri.net: search API refused, reading the public search pages instead
+STAGE A err: permanent: aspen catalog answered with a bot wall
+STAGE A: exit 1; output says permanent: true
+RESULT: blocked
+```
+
+Stages B, C and D never ran, by design: the probe stops at the first refusal. Page size, whether `page=` and
+`pageSize=100` are honoured, paging depth and per-format counts stay unmeasured, so the cap stays 400 with its
+fail-closed throw, and the page-2 repeat error stays retryable because paging is still untested. The refusal is not a
+quirk of the home connection: a GitHub runner address gets the same answer, so the last untested path is closed. The
+reader stays dormant, and nothing was copied or requested from anywhere.
 
 Archived OSLRI pages (Wayback, 2024-2025) confirm the shape the code expects:
 
@@ -133,10 +152,10 @@ Archived OSLRI pages (Wayback, 2024-2025) confirm the shape the code expects:
 
 Pages until empty, with a cap of 400 per task. That is the only cost rule the reader commits to. It makes one RSS
 request per page actually walked, plus the plan probes (1 match-all HTML page, 1 RSS page 1 per candidate label) and a
-second fetch of page 1 by the copier. At the archived 20 items per page that would be about 50 requests per 1,000
-titles at 1 request/second, but the real per-library cost is unknown: no live copy has been produced, `page=` has
-never been observed working, and the reported DVD total (50,898) would need about 2,545 pages, so the copy would hit
-the cap and fail permanently rather than publish a truncated shelf.
+second fetch of page 1 by the copier. At the archived 20 items per page that is about 50 requests per 1,000 titles
+at 1 request/second. No live copy exists and `page=` has never been seen working; the reported DVD total (50,898)
+would need about 2,545 pages, so the copy would hit the cap and fail permanently rather than publish a truncated
+shelf.
 
 Not measured: whether `view=rss` honours `page=`, whether `sort=title` is accepted in RSS, the actual page size, how
 deep paging goes before Solr stops, and per-library title counts.

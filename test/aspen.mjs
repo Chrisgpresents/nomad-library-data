@@ -8,6 +8,10 @@ const LIB = libFromUrl("https://roxbury.aspendiscovery.org/?browseCategory=x");
 function jsonRes(obj, status = 200) {
   return { ok: status >= 200 && status < 300, status, async text() { return typeof obj === "string" ? obj : JSON.stringify(obj); } };
 }
+function resWith(body, status = 200, headers = {}) {
+  const h = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  return { ok: status >= 200 && status < 300, status, headers: { get: k => h.get(String(k).toLowerCase()) ?? null }, async text() { return body; } };
+}
 function ctxFor(handler) {
   const calls = [];
   return { calls, log() {}, async fetch(url, init) { calls.push(url); return handler(url, init); } };
@@ -158,9 +162,41 @@ test("an HTML bot wall is a permanent failure, including HTTP 200", async () => 
   const denied = ctxFor(() => jsonRes("nope", 403));
   await assert.rejects(() => plan(LIB, denied), e => e.permanent === true && /bot wall/.test(e.message));
   const allow = ctxFor(() => jsonRes("<h1>Forbidden</h1><p>API requests from 203.0.113.5 are forbidden.</p>", 403));
-  await assert.rejects(() => plan(LIB, allow), e => e.permanent === true && e.message === "aspen catalog refused this address" && !/203\.0\.113\.5/.test(e.message));
+  await assert.rejects(() => plan(LIB, allow), e => e.permanent === true && e.message.startsWith("aspen catalog refused this address"));
   const html = ctxFor(() => jsonRes("<html>maintenance</html>"));
   await assert.rejects(() => plan(LIB, html), e => !e.permanent && /not JSON/.test(e.message));
+});
+
+test("a refused address carries the status, headers and body in the message and the log", async () => {
+  const body = "Forbidden API requests from 203.0.113.5 are forbidden.";
+  const ctx = ctxFor(() => resWith(body, 403, { server: "cloudflare", "retry-after": "9", "cf-ray": "8f1a2b3c4d5e" }));
+  ctx.logs = [];
+  ctx.log = m => ctx.logs.push(m);
+  await assert.rejects(() => plan(LIB, ctx), e => {
+    assert.equal(e.permanent, true);
+    assert.equal(e.status, 403);
+    assert.match(e.message, /^aspen catalog refused this address \[status 403; server cloudflare; retry-after 9; cf-ray 8f1a2b3c4d5e; body: "Forbidden API requests from 203\.0\.113\.5 are forbidden\."\]$/);
+    return true;
+  });
+  assert.ok(ctx.logs.some(m => /refused, reading the public search pages instead \[status 403; server cloudflare; retry-after 9; cf-ray 8f1a2b3c4d5e; body: "Forbidden/.test(m)), "the log line carries the same evidence");
+});
+
+test("a bot wall carries the status, present headers and body, and invents no absent header", async () => {
+  const body = "<html><head><title>Attention Required! | Cloudflare</title></head><body>Sorry, you have been blocked</body></html>";
+  const denied = ctxFor(() => resWith(body, 403, { server: "cloudflare", "cf-ray": "9abc123" }));
+  await assert.rejects(() => plan(LIB, denied), e => {
+    assert.equal(e.permanent, true);
+    assert.match(e.message, /^aspen catalog answered with a bot wall \[status 403; server cloudflare; cf-ray 9abc123; body: "<html>/);
+    assert.ok(!/retry-after/.test(e.message), "no retry-after header was sent");
+    return true;
+  });
+  const challenge = ctxFor(() => resWith("<html><title>Just a moment...</title>Checking your browser before accessing</html>", 200, { server: "cloudflare" }));
+  await assert.rejects(() => plan(LIB, challenge), e => {
+    assert.equal(e.permanent, true);
+    assert.match(e.message, /^aspen catalog answered with a bot wall \[status 200; server cloudflare; body: "<html>/);
+    assert.ok(!/cf-ray/.test(e.message), "no cf-ray header was sent");
+    return true;
+  });
 });
 
 test("libraryName reads a title that names the library and ignores a wall", async () => {

@@ -8,6 +8,23 @@ const PAGE = 50;
 const GAME = /game|playstation|\bps[2-5]\b|xbox|nintendo|switch|\bwii\b|game\s*boy|\b3ds\b/i;
 const WALL = /cloudflare|anubis|just a moment|attention required|making sure you|proof.of.work|cf-browser-verification|cf-challenge/i;
 const VENDOR = /^(aspendiscovery\.org|(help|community|dev)\.aspendiscovery\.org)$/;
+// A hard failure names the response it saw in one compact line: the copier publishes error messages in status.json.
+const EVIDENCE_HEADERS = [["server", "server"], ["retry-after", "retry-after"], ["cf-ray", "cf-ray"]];
+function evidence(status, headers, body) {
+  const parts = [];
+  if (status != null) parts.push("status " + status);
+  for (const [name, label] of EVIDENCE_HEADERS) {
+    const v = String(headers?.get?.(name) ?? "").replace(/\s+/g, " ").trim();
+    if (v) parts.push(label + " " + v);
+  }
+  const excerpt = String(body || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (excerpt) parts.push(`body: "${excerpt.replace(/"/g, "'")}"`);
+  return parts.length ? " [" + parts.join("; ") + "]" : "";
+}
+function fail(message, extra, status, headers, body) {
+  const suffix = evidence(status, headers, body);
+  return Object.assign(new Error(message + suffix), { ...extra, evidence: suffix });
+}
 // Page mode (public search pages, no /API/) pages until empty; the probe run sets this cap, the only limit on depth.
 const RSS_MAX_PAGES = 400;
 // Always unioned with the labels the page names; an unknown label simply returns an empty page and is dropped.
@@ -57,14 +74,15 @@ async function getJson(ctx, url) {
   const r = await ctx.fetch(url, { headers: { accept: "application/json" } });
   const txt = await r.text();
   if (r && r.ok === false) {
-    // Some Aspen sites allowlist who may call the API. Say so without repeating the address they named.
-    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw Object.assign(new Error("aspen catalog refused this address"), { permanent: true, status: 403 });
+    // Some Aspen sites allowlist who may call the API: the body names the address, so the evidence quotes it.
+    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw fail("aspen catalog refused this address", { permanent: true, status: 403 }, r.status, r.headers, txt);
     const wall = r.status === 401 || r.status === 403 || WALL.test(txt);
-    throw Object.assign(new Error(wall ? "aspen catalog answered with a bot wall" : "aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500, status: r.status });
+    if (wall) throw fail("aspen catalog answered with a bot wall", { permanent: r.status !== 429 && r.status < 500, status: r.status }, r.status, r.headers, txt);
+    throw Object.assign(new Error("aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500, status: r.status });
   }
   const body = txt.trimStart();
   if (!body.startsWith("{") && !body.startsWith("[")) {
-    if (WALL.test(body)) throw Object.assign(new Error("aspen catalog answered with a bot wall"), { permanent: true });
+    if (WALL.test(body)) throw fail("aspen catalog answered with a bot wall", { permanent: true, status: r?.status }, r?.status, r?.headers, body);
     throw new Error("aspen: not JSON");
   }
   try { return JSON.parse(body); } catch { throw new Error("aspen: not JSON"); }
@@ -82,11 +100,12 @@ async function getText(ctx, url, accept) {
   const r = await ctx.fetch(url, { headers: { accept } });
   const txt = await r.text();
   if (r && r.ok === false) {
-    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw Object.assign(new Error("aspen catalog refused this address"), { permanent: true, status: 403 });
+    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw fail("aspen catalog refused this address", { permanent: true, status: 403 }, r.status, r.headers, txt);
     const wall = r.status === 401 || r.status === 403 || WALL.test(txt);
-    throw Object.assign(new Error(wall ? "aspen catalog answered with a bot wall" : "aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500, status: r.status });
+    if (wall) throw fail("aspen catalog answered with a bot wall", { permanent: r.status !== 429 && r.status < 500, status: r.status }, r.status, r.headers, txt);
+    throw Object.assign(new Error("aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500, status: r.status });
   }
-  return txt;
+  return { text: txt, status: r?.status, headers: r?.headers };
 }
 
 // Only a 403 on the API means "use the search pages"; 429/5xx must stay failures so the copier retries them.
@@ -95,8 +114,8 @@ function refused(e) {
 }
 
 // A search page that is not HTML results (Cloudflare's challenge) must fail, never be read as "no discs".
-function checkSearchPage(html) {
-  if (WALL.test(html) && !/filter(?:%5B%5D|\[\])=format/i.test(html)) throw Object.assign(new Error("aspen catalog answered with a bot wall"), { permanent: true });
+function checkSearchPage(html, status, headers) {
+  if (WALL.test(html) && !/filter(?:%5B%5D|\[\])=format/i.test(html)) throw fail("aspen catalog answered with a bot wall", { permanent: true }, status, headers, html);
 }
 
 // Aspen renders facets either as links or as checkboxes whose onclick navigates to filter[]=format:"...".
@@ -160,13 +179,13 @@ function pageRow(lib, item, task) {
 }
 
 async function planPages(lib, ctx) {
-  let html = await getText(ctx, pageUrl(lib, { lookfor: "*:*" }), "text/html");
-  checkSearchPage(html);
-  let labels = [...new Set([...formatFacets(html), ...rowFormatLabels(html)])];
+  let res = await getText(ctx, pageUrl(lib, { lookfor: "*:*" }), "text/html");
+  checkSearchPage(res.text, res.status, res.headers);
+  let labels = [...new Set([...formatFacets(res.text), ...rowFormatLabels(res.text)])];
   if (!labels.length) {   // some Aspen builds reject *:* on the web front end; one retry with the plain star
-    html = await getText(ctx, pageUrl(lib, { lookfor: "*" }), "text/html");
-    checkSearchPage(html);
-    labels = [...new Set([...formatFacets(html), ...rowFormatLabels(html)])];
+    res = await getText(ctx, pageUrl(lib, { lookfor: "*" }), "text/html");
+    checkSearchPage(res.text, res.status, res.headers);
+    labels = [...new Set([...formatFacets(res.text), ...rowFormatLabels(res.text)])];
   }
   // The fixed list is always unioned in, catalog spellings first: a match-all page can name only DVD, and an
   // unrecognised label returns an empty page, which is dropped below.
@@ -182,9 +201,10 @@ async function planPages(lib, ctx) {
   specs.sort((a, b) => ({ b: 0, d: 1, g: 2 }[a.f] - { b: 0, d: 1, g: 2 }[b.f]) || a.label.localeCompare(b.label));
   const tasks = [];
   for (const s of specs) {
-    const xml = await getText(ctx, pageUrl(lib, { page: 1, field: s.field, label: s.label, view: "rss" }), "application/rss+xml");
+    const got = await getText(ctx, pageUrl(lib, { page: 1, field: s.field, label: s.label, view: "rss" }), "application/rss+xml");
+    const xml = got.text;
     if (!/<(rss|rdf:RDF)\b/i.test(xml)) {
-      checkSearchPage(xml);
+      checkSearchPage(xml, got.status, got.headers);
       throw new Error("aspen: not RSS");
     }
     if (!rssItems(xml).length) { ctx.log?.(`${lib.host}: dropping format ${s.label}: empty first page`); continue; }
@@ -228,7 +248,7 @@ export async function plan(lib, ctx) {
     data = await probe(lib, ctx);
   } catch (e) {
     if (!refused(e)) throw e;
-    ctx.log?.(`${lib.host}: search API refused, reading the public search pages instead`);
+    ctx?.log?.(`${lib.host}: search API refused, reading the public search pages instead${e.evidence || ""}`);
     return planPages(lib, ctx);
   }
   const per = pageSize(data);
@@ -323,9 +343,10 @@ export async function page(lib, task, n, ctx) {
     if (task.pages !== RSS_MAX_PAGES) throw Object.assign(new Error(`aspen: the saved plan for ${task.label} was made with a different page cap (${task.pages} pages, now ${RSS_MAX_PAGES}); a resumed copy would be cut off, so it will be re-planned after this failure`), { permanent: true });
     const st = pagerFor(task);
     if (st.exhausted || n > RSS_MAX_PAGES) return [];
-    const xml = await getText(ctx, pageUrl(lib, { page: n, field: task.field, label: task.label, view: "rss" }), "application/rss+xml");
+    const got = await getText(ctx, pageUrl(lib, { page: n, field: task.field, label: task.label, view: "rss" }), "application/rss+xml");
+    const xml = got.text;
     if (!/<(rss|rdf:RDF)\b/i.test(xml)) {
-      checkSearchPage(xml);
+      checkSearchPage(xml, got.status, got.headers);
       throw new Error("aspen: not RSS");
     }
     const rows = rssItems(xml).map(item => pageRow(lib, item, task)).filter(Boolean);

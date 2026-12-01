@@ -119,7 +119,7 @@ The API is refused by Aspen's own rule, and the very first public `Search/Result
 body is read. Page mode therefore cannot be exercised from an ordinary host; the earlier 429 readings were the same
 block easing off between probes, not a rate limit to wait out.
 
-**The GitHub Actions runner was tested once, on 12.01.26, and refused too.** A push to the owner's repo was denied
+**The GitHub Actions runner was tested once, on 12.01.26, and got no further.** A push to the owner's repo was denied
 (`Permission to Chrisgpresents/nomad-library-data.git denied to daxtron2`, HTTP 403, pull only). With permission to
 fork, the probe branch `probe/oslri` (1079604) was pushed once to `https://github.com/daxtron2/nomad-library-data`,
 and the workflow ran there, not in the owner's repo. Run 46595856687's job failed in 7 seconds (9 from create to
@@ -133,11 +133,19 @@ STAGE A: exit 1; output says permanent: true
 RESULT: blocked
 ```
 
+The artifact is a single `probe-out/log.txt`, 11 lines, all of it stage output from this one attempt. Neither the
+artifact nor the run log records an HTTP status, a response header (`Retry-After`, `Server`, `cf-ray` or any other)
+or any part of a response body for the API request or for the first `Search/Results` request. Both labels come from
+the reader code, not from the log: `search API refused` is printed only when `refused()` sees a 403 on the API, and
+`aspen catalog answered with a bot wall` comes from `getJson`/`getText` on a 401 or 403 or on a body matching the
+Cloudflare/Anubis patterns in `WALL`, and from `checkSearchPage` on a 200 page carrying that text. What the catalog
+sent the runner was never written down.
+
 Stages B, C and D never ran, by design: the probe stops at the first refusal. Page size, whether `page=` and
 `pageSize=100` are honoured, paging depth and per-format counts stay unmeasured, so the cap stays 400 with its
-fail-closed throw, and the page-2 repeat error stays retryable because paging is still untested. The refusal is not a
-quirk of the home connection: a GitHub runner address gets the same answer, so the last untested path is closed. The
-reader stays dormant, and nothing was copied or requested from anywhere.
+fail-closed throw, and the page-2 repeat error stays retryable because paging is still untested. An address other
+than the home connection did not get through either, so the last untested path is closed. The reader stays dormant,
+and nothing was copied or requested from anywhere.
 
 Archived OSLRI pages (Wayback, 2024-2025) confirm the shape the code expects:
 

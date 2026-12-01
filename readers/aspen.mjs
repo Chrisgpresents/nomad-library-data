@@ -2,9 +2,38 @@
 // Same grouped-work id covers every format of a title, so each format is its own task and Blu-ray is copied first
 // (the copier keeps the first id). Shelf status is copied only when a record includes available_at; the default
 // search fields omit it. A Cloudflare or Anubis page is a hard failure. This reader does not solve that wall.
-import { evidence } from "./evidence.mjs";
 
 export const system = "aspen";
+
+// Keep in sync with readers/evidence.mjs (the copier's copy): a reader must be one self-contained ESM, so it
+// cannot import a sibling module.
+const HEADERS = [["server", "server"], ["retry-after", "retry-after"], ["cf-ray", "cf-ray"]];
+const OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+const IPV4 = new RegExp(`(?<![\\d.])${OCTET}(?:\\.${OCTET}){3}(?!\\.?\\d)`, "g");
+const IPV4_CORE = `${OCTET}(?:\\.${OCTET}){3}`;
+const H = "[0-9a-fA-F]{1,4}";
+const IPV6 = new RegExp(
+  "(?<![:.\\w])(?:" +
+  `${H}(?::${H}){7}` +
+  `|(?:${H}(?::${H}){0,6})?::(?:${H}(?::${H}){0,6})?` +
+  `|(?:${H}:){1,4}:${IPV4_CORE}` +
+  `|::(?:ffff(?::0{1,4})?:)?${IPV4_CORE}` +
+  `)(?![:\\w])(?!\\.[0-9a-fA-F])`,
+  "g",
+);
+const redact = s => s.replace(IPV6, "<address>").replace(IPV4, "<address>");
+
+function evidence(status, headers, body) {
+  const parts = [];
+  if (status != null) parts.push("status " + status);
+  for (const [name, label] of HEADERS) {
+    const v = String(headers?.get?.(name) ?? "").replace(/\s+/g, " ").trim();
+    if (v) parts.push(label + " " + v);
+  }
+  const excerpt = redact(String(body || "")).replace(/\s+/g, " ").trim().slice(0, 200);
+  if (excerpt) parts.push(`body: "${excerpt.replace(/"/g, "'")}"`);
+  return parts.length ? " [" + parts.join("; ") + "]" : "";
+}
 
 const PAGE = 50;
 const GAME = /game|playstation|\bps[2-5]\b|xbox|nintendo|switch|\bwii\b|game\s*boy|\b3ds\b/i;

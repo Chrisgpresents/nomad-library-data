@@ -1,6 +1,8 @@
+// Keep in sync with the private copy in readers/aspen.mjs: a reader must be one self-contained ESM, so it cannot
+// import a sibling module.
 // One compact line naming the response behind a hard failure: the status, the headers worth keeping and a short
-// body excerpt. The copier publishes reader errors in status.json, and both the readers and the copier's own fetch
-// use this so the published message says what the catalog actually answered. ESM, no dependencies.
+// body excerpt. The copier publishes reader errors in status.json, and its own fetch uses this so the published
+// message says what the catalog actually answered. ESM, no dependencies.
 const HEADERS = [["server", "server"], ["retry-after", "retry-after"], ["cf-ray", "cf-ray"]];
 
 // Addresses are redacted before clipping, so a published excerpt never names a visitor, a host or a gateway.

@@ -8,6 +8,16 @@ const PAGE = 50;
 const GAME = /game|playstation|\bps[2-5]\b|xbox|nintendo|switch|\bwii\b|game\s*boy|\b3ds\b/i;
 const WALL = /cloudflare|anubis|just a moment|attention required|making sure you|proof.of.work|cf-browser-verification|cf-challenge/i;
 const VENDOR = /^(aspendiscovery\.org|(help|community|dev)\.aspendiscovery\.org)$/;
+// Page mode (public search pages, no /API/) pages until empty; the probe run sets this cap, the only limit on depth.
+const RSS_MAX_PAGES = 400;
+// Always unioned with the labels the page names; an unknown label simply returns an empty page and is dropped.
+// Casing is measured on wwpl.oslri.net: format:"Blu-Ray" answers 5,748 results, format:"Blu-ray" answers 0.
+const FIXED_FORMATS = [
+  { f: "b", label: "Blu-ray" },   // other Aspen hosts spell it this way
+  { f: "b", label: "Blu-Ray" },   // OSLRI's spelling
+  { f: "d", label: "DVD" },
+  { f: "g", label: "Video Game" },
+];
 
 export function libFromUrl(url) {
   let u;
@@ -15,6 +25,8 @@ export function libFromUrl(url) {
   if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) return null;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   if (VENDOR.test(host)) return null;
+  // A member host serves the whole Ocean State Libraries catalog, so every OSLRI host is one copy, not 48.
+  if (host === "oslri.net" || host.endsWith(".oslri.net")) return { id: "aspen.catalog.oslri.net", host, base: "https://" + host };
   // Must match readerId() for system "aspen" in nomad-library public/catalog.js.
   const id = ("aspen." + host).replace(/[^a-z0-9._-]/g, "");
   if (!/^aspen\.[a-z0-9][a-z0-9.-]*$/.test(id)) return null;
@@ -46,9 +58,9 @@ async function getJson(ctx, url) {
   const txt = await r.text();
   if (r && r.ok === false) {
     // Some Aspen sites allowlist who may call the API. Say so without repeating the address they named.
-    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw Object.assign(new Error("aspen catalog refused this address"), { permanent: true });
+    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw Object.assign(new Error("aspen catalog refused this address"), { permanent: true, status: 403 });
     const wall = r.status === 401 || r.status === 403 || WALL.test(txt);
-    throw Object.assign(new Error(wall ? "aspen catalog answered with a bot wall" : "aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500 });
+    throw Object.assign(new Error(wall ? "aspen catalog answered with a bot wall" : "aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500, status: r.status });
   }
   const body = txt.trimStart();
   if (!body.startsWith("{") && !body.startsWith("[")) {
@@ -56,6 +68,130 @@ async function getJson(ctx, url) {
     throw new Error("aspen: not JSON");
   }
   try { return JSON.parse(body); } catch { throw new Error("aspen: not JSON"); }
+}
+
+// ---- page mode: the public Search/Results page and its RSS view, used only when /API/ answers 403 -----------
+function pageUrl(lib, { page = 1, field = "", label = "", lookfor = "*:*", view = "" } = {}) {
+  const q = new URLSearchParams({ lookfor, searchIndex: "Keyword", searchSource: "local", sort: "title", page: String(page) });
+  if (view) q.set("view", view);   // "rss" = clean server-rendered XML, per item title, link, author, pubDate and a bookcover
+  if (field && label) q.append("filter[]", `${field}:"${label}"`);
+  return `${lib.base}/Search/Results?${q}`;
+}
+
+async function getText(ctx, url, accept) {
+  const r = await ctx.fetch(url, { headers: { accept } });
+  const txt = await r.text();
+  if (r && r.ok === false) {
+    if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw Object.assign(new Error("aspen catalog refused this address"), { permanent: true, status: 403 });
+    const wall = r.status === 401 || r.status === 403 || WALL.test(txt);
+    throw Object.assign(new Error(wall ? "aspen catalog answered with a bot wall" : "aspen search " + r.status), { permanent: r.status !== 429 && r.status < 500, status: r.status });
+  }
+  return txt;
+}
+
+// Only a 403 on the API means "use the search pages"; 429/5xx must stay failures so the copier retries them.
+function refused(e) {
+  return e?.status === 403 || /^HTTP 403\b/.test(String(e?.message || "")) || (e?.permanent === true && /refused this address/i.test(String(e?.message || "")));
+}
+
+// A search page that is not HTML results (Cloudflare's challenge) must fail, never be read as "no discs".
+function checkSearchPage(html) {
+  if (WALL.test(html) && !/filter(?:%5B%5D|\[\])=format/i.test(html)) throw Object.assign(new Error("aspen catalog answered with a bot wall"), { permanent: true });
+}
+
+// Aspen renders facets either as links or as checkboxes whose onclick navigates to filter[]=format:"...".
+// Scan the page for those values; OSLRI's theme shows no count beside them, so the RSS channel supplies the total.
+function formatFacets(html) {
+  const found = new Set();
+  for (const m of String(html || "").matchAll(/filter(?:%5B%5D|\[\])=(?:format)(?:%3A|:)(?:%22|")([^"<>&]+?)(?:%22|")/gi)) {
+    let label = m[1].replace(/\+/g, " ");
+    try { label = decodeURIComponent(label); } catch {}
+    label = decode(label).replace(/\s+/g, " ").trim();
+    if (label && !label.includes('"') && label.length <= 80) found.add(label);
+  }
+  return [...found];
+}
+
+// Format badges on the result rows: <a class="...btn-wrap" href="/Record/..." aria-label="View DVD">DVD</a>.
+// The result-title link also points at /Record/, so only the badge (aria-label "View ..." or btn-wrap) counts.
+function rowFormatLabels(html) {
+  const found = new Set();
+  for (const m of String(html || "").matchAll(/<a\b([^>]*href="[^"]*\/Record\/[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const aria = (m[1].match(/aria-label\s*=\s*"View ([^"]+)"/i) || [])[1];
+    let label = decode(aria || "").replace(/\s+/g, " ").trim();
+    if (!label && !/result-title/i.test(m[1]) && /btn-wrap/i.test(m[1])) label = decode(m[2]).replace(/\s+/g, " ").trim();
+    if (label && label.length <= 40 && !label.includes('"')) found.add(label);
+  }
+  return [...found];
+}
+
+const xmlTag = (body, name) => (String(body).match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i")) || [])[1] || "";
+const unxml = s => decode(String(s || "").trim().replace(/^<!\[CDATA\[|\]\]>$/g, ""));
+const safeId = s => { let id; try { id = decodeURIComponent(String(s || "")).trim(); } catch { id = String(s || "").trim(); } return /^[A-Za-z0-9._-]+$/.test(id) ? id : ""; };
+
+function rssItems(xml) {
+  return [...String(xml || "").matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m => m[1]);
+}
+
+function workId(link) {
+  let u;
+  try { u = new URL(unxml(link)); } catch { return ""; }
+  const m = u.pathname.match(/\/GroupedWork\/([^/?#]+)/i);
+  return safeId(m ? m[1] : (u.searchParams.get("id") || ""));
+}
+
+function pageRow(lib, item, task) {
+  const id = workId(xmlTag(item, "link")) || workId(xmlTag(item, "guid"));
+  if (!id) return null;
+  let title = clean(unxml(xmlTag(item, "title")));
+  let sub = "";
+  const i = title.indexOf(" : ");
+  if (i > 0) { sub = title.slice(i + 3).replace(/[\s.:,]+$/, "").trim(); title = title.slice(0, i).trim(); }
+  title = title.replace(/[\s.:,]+$/, "");
+  if (!title) return null;
+  const m = unxml(xmlTag(item, "pubDate")).match(/\b(19\d\d|20\d\d)\b/);
+  const year = m && +m[1] >= 1900 && +m[1] <= new Date().getFullYear() + 1 ? +m[1] : 0;
+  return {
+    id, title, sub, f: task.f, disc: year,
+    cover: `${lib.base}/bookcover.php?id=${encodeURIComponent(id)}&size=medium&type=grouped_work`,
+    avail: 0,   // the RSS view carries no shelf status; the copier then marks the whole snap "na", not "all checked out"
+    holds: 0, subj: "", plat: task.f === "g" ? String(task.label || "") : "",
+  };
+}
+
+async function planPages(lib, ctx) {
+  let html = await getText(ctx, pageUrl(lib, { lookfor: "*:*" }), "text/html");
+  checkSearchPage(html);
+  let labels = [...new Set([...formatFacets(html), ...rowFormatLabels(html)])];
+  if (!labels.length) {   // some Aspen builds reject *:* on the web front end; one retry with the plain star
+    html = await getText(ctx, pageUrl(lib, { lookfor: "*" }), "text/html");
+    checkSearchPage(html);
+    labels = [...new Set([...formatFacets(html), ...rowFormatLabels(html)])];
+  }
+  // The fixed list is always unioned in, catalog spellings first: a match-all page can name only DVD, and an
+  // unrecognised label returns an empty page, which is dropped below.
+  labels = [...new Set([...labels, ...FIXED_FORMATS.map(x => x.label)])];
+  const specs = [];
+  const seen = new Set();
+  for (const label of labels) {
+    const f = kind(label);
+    if (!f || seen.has(label)) continue;
+    seen.add(label);
+    specs.push({ f, field: "format", label });
+  }
+  specs.sort((a, b) => ({ b: 0, d: 1, g: 2 }[a.f] - { b: 0, d: 1, g: 2 }[b.f]) || a.label.localeCompare(b.label));
+  const tasks = [];
+  for (const s of specs) {
+    const xml = await getText(ctx, pageUrl(lib, { page: 1, field: s.field, label: s.label, view: "rss" }), "application/rss+xml");
+    if (!/<(rss|rdf:RDF)\b/i.test(xml)) {
+      checkSearchPage(xml);
+      throw new Error("aspen: not RSS");
+    }
+    if (!rssItems(xml).length) { ctx.log?.(`${lib.host}: dropping format ${s.label}: empty first page`); continue; }
+    // No counts: the RSS channel total is not a reliable filtered total, so the copy pages until an empty page.
+    tasks.push({ key: `${s.f}-${slug(s.label)}`, f: s.f, field: s.field, label: s.label, classify: false, mode: "page", pages: RSS_MAX_PAGES });
+  }
+  return tasks;
 }
 
 function facetItems(set, name) {
@@ -87,7 +223,14 @@ async function probe(lib, ctx) {
 }
 
 export async function plan(lib, ctx) {
-  const data = await probe(lib, ctx);
+  let data;
+  try {
+    data = await probe(lib, ctx);
+  } catch (e) {
+    if (!refused(e)) throw e;
+    ctx.log?.(`${lib.host}: search API refused, reading the public search pages instead`);
+    return planPages(lib, ctx);
+  }
   const per = pageSize(data);
   const facets = data.facetSet || {};
   const field = formatField(facets);
@@ -164,7 +307,47 @@ function toRow(lib, rec, task) {
   };
 }
 
+// Paging state lives on the task object (WeakMap, never serialised): pages are fetched out of order and retried,
+// so the first empty page or the first page that adds no new grouped-work id ends that task for this run.
+const PAGERS = new WeakMap();
+function pagerFor(task) {
+  let s = PAGERS.get(task);
+  if (!s) PAGERS.set(task, s = { seen: new Set(), exhausted: false });
+  return s;
+}
+
 export async function page(lib, task, n, ctx) {
+  if (task.mode === "page") {
+    // A pause keeps the saved plan, so a cap raised later would leave old page counts: fail before fetching anything,
+    // then the copier drops the state and re-plans instead of publishing a copy cut off at the stale depth.
+    if (task.pages !== RSS_MAX_PAGES) throw Object.assign(new Error(`aspen: the saved plan for ${task.label} was made with a different page cap (${task.pages} pages, now ${RSS_MAX_PAGES}); a resumed copy would be cut off, so it will be re-planned after this failure`), { permanent: true });
+    const st = pagerFor(task);
+    if (st.exhausted || n > RSS_MAX_PAGES) return [];
+    const xml = await getText(ctx, pageUrl(lib, { page: n, field: task.field, label: task.label, view: "rss" }), "application/rss+xml");
+    if (!/<(rss|rdf:RDF)\b/i.test(xml)) {
+      checkSearchPage(xml);
+      throw new Error("aspen: not RSS");
+    }
+    const rows = rssItems(xml).map(item => pageRow(lib, item, task)).filter(Boolean);
+    if (!rows.length) {
+      st.exhausted = true;
+      ctx.log?.(`${lib.host} ${task.label}: page ${n} was empty; ending this task`);
+      return [];
+    }
+    const fresh = rows.some(r => !st.seen.has(r.id));
+    for (const r of rows) st.seen.add(r.id);
+    if (!fresh) {
+      // A repeat on page 2 means paging is ignored, and a 20-title copy is worse than no copy: fail so it retries.
+      if (n === 2) throw new Error(`aspen: page 2 repeated page 1 for ${task.label}; paging may be ignored`);
+      st.exhausted = true;
+      ctx.log?.(`${lib.host} ${task.label}: page ${n} added no new ids; ending this task`);
+      return [];
+    }
+    // Titles still arriving at the cap means the copy would be silently truncated, so fail permanently and never
+    // return this page: the copier drops the plan and a later run re-plans (and the probe run raises the cap).
+    if (n >= RSS_MAX_PAGES) throw Object.assign(new Error(`aspen: ${task.label} still had titles at page ${n}, the ${RSS_MAX_PAGES}-page cap; a copy would be silently cut off`), { permanent: true });
+    return rows;
+  }
   const data = await getJson(ctx, searchUrl(lib, { page: n, per: task.per || PAGE, field: task.field, label: task.label }));
   const records = data.recordSet || [];
   const rows = [];

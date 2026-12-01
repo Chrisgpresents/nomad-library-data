@@ -38,12 +38,17 @@ if (!arg) {
 const live = arg !== "--fixture";
 const lib = libFromUrl(live ? arg : "https://sample.aspendiscovery.org/");
 if (!lib) { console.error("not an aspen catalog address"); process.exit(1); }
+// Live mode sends one identifiable request at a time, at least a second apart.
+const AGENT = "NomadLibrary/1.0 (+https://library.nomadovernormal.com)";
+let lastLive = 0;
 const ctx = {
   log: (...a) => console.log(...a),
   fetch: async (url, init) => {
     if (!live) return fixtureFetch(url);
-    const r = await fetch(url, init);
-    return r;
+    const wait = lastLive + 1000 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    lastLive = Date.now();
+    return fetch(url, { ...init, headers: { "User-Agent": AGENT, ...(init?.headers || {}) } });
   },
 };
 

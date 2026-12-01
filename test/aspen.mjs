@@ -52,6 +52,11 @@ test("libFromUrl matches the catalog.js id and skips the vendor's own sites", ()
   assert.equal(libFromUrl("https://www.catalog.example.org/Search/Results?lookfor=alien").id, "aspen.catalog.example.org");
   assert.equal(libFromUrl("http://catalog.example.org/GroupedWork/abc").base, "https://catalog.example.org");
   assert.equal(libFromUrl("https://www.example.org/").base, "https://www.example.org");
+  assert.equal(libFromUrl("https://wwpl.oslri.net/").id, "aspen.catalog.oslri.net");
+  assert.equal(libFromUrl("https://wwpl.oslri.net/").base, "https://wwpl.oslri.net");
+  assert.equal(libFromUrl("https://catalog.oslri.net/").id, "aspen.catalog.oslri.net");
+  assert.equal(libFromUrl("https://www.oslri.net/").id, "aspen.catalog.oslri.net");
+  assert.equal(libFromUrl("https://www.oslri.net/").base, "https://oslri.net");
   assert.equal(libFromUrl("https://aspendiscovery.org/"), null);
   assert.equal(libFromUrl("https://help.aspendiscovery.org/"), null);
   assert.equal(libFromUrl("https://community.aspendiscovery.org/"), null);
@@ -165,4 +170,230 @@ test("libraryName reads a title that names the library and ignores a wall", asyn
   assert.equal(await libraryName(LIB, wall), "");
   const down = ctxFor(() => { throw Object.assign(new Error("HTTP 403"), { permanent: true }); });
   assert.equal(await libraryName(LIB, down), "");
+});
+
+// ---- page mode: the public Search/Results pages, used when /API/ answers 403 --------------------------------
+const PAGE_LIB = libFromUrl("https://wwpl.oslri.net/");
+const WORK_A = "cc9006f3-1111-2222-3333-444455556666-eng", WORK_B = "aaaa1111-2222-3333-4444-555566667777-eng";
+const FACET_HTML = `<html><body>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format%3A%22Blu-ray%22">Blu-ray</a>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format%3A%22DVD%22">DVD</a>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format%3A%22Video+Game%22">Video Game</a>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format%3A%22Book%22">Book</a></body></html>`;
+const NO_FORMAT_HTML = `<html><body><p>No format facets here</p>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format_category%3A%22Movies%22">Movies</a></body></html>`;
+const ROW_ONLY_HTML = `<html><body>
+  <a href="/Record/439212?searchId=1" class="result-title notranslate">Some Film</a>
+  <a class="btn btn-xs btn-primary btn-wrap" href="/Record/439212" aria-label="View DVD">DVD</a></body></html>`;
+const ONE_LABEL_HTML = `<html><body>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format%3A%22Blu-ray%22">Blu-ray</a></body></html>`;
+const DVD_ONLY_HTML = `<html><body>
+  <a href="/Search/Results?lookfor=*%3A*&searchIndex=Keyword&searchSource=local&filter%5B%5D=format%3A%22DVD%22">DVD</a></body></html>`;
+const WALL_HTML = `<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><h1>cloudflare</h1></body></html>`;
+const rss = (desc, ...items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>West Warwick Public Library</title>${desc ? `<description>${desc}</description>` : ""}${items.join("")}</channel></rss>`;
+const item = (title, id, date, author = "Someone") => `<item><title>${title}</title><link>https://wwpl.oslri.net/GroupedWork/${id}</link><author>${author}</author><pubDate>${date}</pubDate><description>&lt;img src="https://wwpl.oslri.net/bookcover.php?id=${id}&amp;size=small&amp;type=grouped_work"&gt;</description></item>`;
+const RSS_BLU = rss("", item("Dune", WORK_A, "01 Jan 2022 00:00:00 GMT", "Frank Herbert"), item("Dune : Part Two", WORK_B, "2024"));
+const RSS_DVD = rss("", item("Dune", WORK_A, "2022"));
+const RSS_GAME = rss("", item("Hades", "game-1-eng", "2021"));
+const RSS_EMPTY = rss("");
+
+function pageCtx({ vg = false, facetsHtml = FACET_HTML, adminApi = false } = {}) {
+  return ctxFor(url => {
+    const u = new URL(url);
+    if (u.pathname.startsWith("/API/")) {
+      if (adminApi) return jsonRes({ recordCount: 1, paging: { itemsPerPage: 20 }, facetSet: { format: { list: [{ value: "DVD", count: 1 }] } } });
+      return jsonRes("<h1>Forbidden</h1><p>API requests from 203.0.113.5 are forbidden.</p>", 403);
+    }
+    if (u.pathname === "/Search/Results") {
+      const filter = u.searchParams.getAll("filter[]").join(" ");
+      const label = (filter.match(/"([^"]+)"/) || [])[1] || "";
+      if (u.searchParams.get("view") === "rss") {
+        if (label === "Blu-ray") return jsonRes(RSS_BLU);
+        if (label === "DVD") return jsonRes(RSS_DVD);
+        if (label === "Video Game") return jsonRes(vg ? RSS_GAME : RSS_EMPTY);
+        return jsonRes(RSS_EMPTY);
+      }
+      return jsonRes(facetsHtml);
+    }
+    return jsonRes("<html><title>West Warwick Public Library</title></html>");
+  });
+}
+
+// custom paging fixture: pages[n] is the RSS body for that page, all labels use it
+function pagingCtx(pages, facetsHtml = ONE_LABEL_HTML) {
+  const ctx = ctxFor(url => {
+    const u = new URL(url);
+    if (u.pathname.startsWith("/API/")) return jsonRes("<h1>Forbidden</h1><p>API requests from 203.0.113.5 are forbidden.</p>", 403);
+    if (u.pathname === "/Search/Results") {
+      if (u.searchParams.get("view") === "rss") return jsonRes(pages[+u.searchParams.get("page")] || RSS_EMPTY);
+      return jsonRes(facetsHtml);
+    }
+    return jsonRes("<html><title>West Warwick Public Library</title></html>");
+  });
+  ctx.logs = [];
+  ctx.log = m => ctx.logs.push(m);
+  return ctx;
+}
+
+test("page mode: a 403 from the API falls back to the search page facet", async () => {
+  const ctx = pageCtx();
+  const tasks = await plan(PAGE_LIB, ctx);
+  assert.deepEqual(tasks.map(t => [t.f, t.label, t.mode, t.pages]), [["b", "Blu-ray", "page", 400], ["d", "DVD", "page", 400]]);
+  assert.equal(tasks[0].count, undefined);
+  assert.equal(ctx.calls[0], "https://wwpl.oslri.net/API/SearchAPI?method=search&lookfor=*%3A*&searchIndex=Keyword&searchSource=local&pageSize=50&page=1&sort=title");
+  assert.match(ctx.calls[1], /\/Search\/Results\?.*lookfor=\*%3A\*/);
+  assert.match(ctx.calls[1], /sort=title/);
+  assert.equal(ctx.calls.filter(c => /view=rss/.test(c)).length, 4);   // one page-1 probe per label, no count pages
+  assert.ok(!ctx.calls.some(c => /filter/.test(c) && !/view=rss/.test(c)), "no filtered HTML count requests");
+  assert.match(ctx.calls.find(c => /view=rss/.test(c) && /Blu-ray/.test(c)), /filter%5B%5D=format%3A%22Blu-ray%22/);
+});
+
+test("page mode: rows carry the grouped-work id, subtitle, year, cover and unknown availability", async () => {
+  const ctx = pageCtx({ vg: true });
+  const tasks = await plan(PAGE_LIB, ctx);
+  const rows = await page(PAGE_LIB, tasks[0], 1, ctx);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], {
+    id: WORK_A, title: "Dune", sub: "", f: "b", disc: 2022,
+    cover: `https://wwpl.oslri.net/bookcover.php?id=${WORK_A}&size=medium&type=grouped_work`,
+    avail: 0, holds: 0, subj: "", plat: "",
+  });
+  assert.equal(rows[1].id, WORK_B);
+  assert.equal(rows[1].title, "Dune");
+  assert.equal(rows[1].sub, "Part Two");
+  assert.equal(rows[1].disc, 2024);
+});
+
+test("page mode: a game keeps its format and the task label", async () => {
+  const ctx = pageCtx({ vg: true });
+  const tasks = await plan(PAGE_LIB, ctx);
+  assert.deepEqual(tasks.map(t => t.f), ["b", "d", "g"]);
+  const rows = await page(PAGE_LIB, tasks[2], 1, ctx);
+  assert.equal(rows[0].f, "g");
+  assert.equal(rows[0].plat, "Video Game");
+  assert.equal(rows[0].id, "game-1-eng");
+});
+
+test("page mode: no facet at all falls back to the fixed labels, and empty pages drop them", async () => {
+  const ctx = pageCtx({ facetsHtml: NO_FORMAT_HTML });
+  const tasks = await plan(PAGE_LIB, ctx);
+  assert.deepEqual(tasks.map(t => [t.f, t.label]), [["b", "Blu-ray"], ["d", "DVD"]]);   // Video Game page is empty
+});
+
+test("page mode: format badges on result rows are discovered too", async () => {
+  const ctx = pageCtx({ facetsHtml: ROW_ONLY_HTML });
+  const tasks = await plan(PAGE_LIB, ctx);
+  assert.deepEqual(tasks.map(t => [t.f, t.label]), [["b", "Blu-ray"], ["d", "DVD"]]);   // fixed labels are unioned in
+  assert.match(ctx.calls.find(c => /view=rss/.test(c) && /DVD/.test(c)), /filter%5B%5D=format%3A%22DVD%22/);
+});
+
+test("page mode: a match-all page that names only DVD still probes the fixed formats", async () => {
+  const ctx = pageCtx({ facetsHtml: DVD_ONLY_HTML });
+  const tasks = await plan(PAGE_LIB, ctx);
+  assert.deepEqual(tasks.map(t => [t.f, t.label]), [["b", "Blu-ray"], ["d", "DVD"]]);   // Blu-Ray and Video Game answered empty
+  const asked = ctx.calls.filter(c => /view=rss/.test(c)).map(c => decodeURIComponent(c.replace(/\+/g, " ")));
+  for (const label of ["Blu-Ray", "Blu-ray", "DVD", "Video Game"]) {
+    assert.ok(asked.some(c => c.includes(`format:"${label}"`)), label);
+  }
+});
+
+test("page mode: pages until an empty page, then stops requesting", async () => {
+  const ctx = pagingCtx({
+    1: rss("", item("A", "id-a-eng", "2020"), item("B", "id-b-eng", "2021")),
+    2: rss("", item("C", "id-c-eng", "2022")),
+    3: RSS_EMPTY,
+  });
+  const [task] = await plan(PAGE_LIB, ctx);
+  assert.equal((await page(PAGE_LIB, task, 1, ctx)).length, 2);
+  assert.equal((await page(PAGE_LIB, task, 2, ctx)).length, 1);
+  assert.deepEqual(await page(PAGE_LIB, task, 3, ctx), []);
+  const before = ctx.calls.length;
+  assert.deepEqual(await page(PAGE_LIB, task, 4, ctx), []);
+  assert.equal(ctx.calls.length, before, "no request after the empty page");
+  assert.ok(ctx.logs.some(m => /page 3 was empty/.test(m)));
+});
+
+test("page mode: page 2 repeating page 1 is a retryable failure, not a short shelf", async () => {
+  const same = rss("", item("A", "id-a-eng", "2020"), item("B", "id-b-eng", "2021"));
+  const ctx = pagingCtx({ 1: same, 2: same, 3: same });
+  const [task] = await plan(PAGE_LIB, ctx);
+  assert.equal((await page(PAGE_LIB, task, 1, ctx)).length, 2);
+  await assert.rejects(
+    () => page(PAGE_LIB, task, 2, ctx),
+    e => e instanceof Error && !e.permanent && /page 2 repeated page 1/.test(e.message),
+  );
+});
+
+test("page mode: a later page that adds no new ids ends the task", async () => {
+  const ab = rss("", item("A", "id-a-eng", "2020"), item("B", "id-b-eng", "2021"));
+  const ctx = pagingCtx({ 1: ab, 2: rss("", item("C", "id-c-eng", "2022")), 3: ab });
+  const [task] = await plan(PAGE_LIB, ctx);
+  assert.equal((await page(PAGE_LIB, task, 1, ctx)).length, 2);
+  assert.equal((await page(PAGE_LIB, task, 2, ctx)).length, 1);
+  assert.deepEqual(await page(PAGE_LIB, task, 3, ctx), []);
+  const before = ctx.calls.length;
+  assert.deepEqual(await page(PAGE_LIB, task, 4, ctx), []);
+  assert.equal(ctx.calls.length, before, "no request after the repeated page");
+  assert.ok(ctx.logs.some(m => /page 3 added no new ids/.test(m)));
+});
+
+test("page mode: an empty page is an empty result, not a failure", async () => {
+  const ctx = pagingCtx({ 1: RSS_BLU });
+  const [task] = await plan(PAGE_LIB, ctx);
+  assert.deepEqual(await page(PAGE_LIB, task, 9, ctx), []);
+  assert.ok(ctx.logs.some(m => /page 9 was empty/.test(m)));
+});
+
+test("page mode: fresh titles at the cap are a permanent failure that names label, page and cap", async () => {
+  const ctx = pagingCtx({
+    1: rss("", item("A", "id-a-eng", "2020")),
+    400: rss("", item("B", "id-b-eng", "2021")),
+  });
+  const [task] = await plan(PAGE_LIB, ctx);
+  assert.equal((await page(PAGE_LIB, task, 1, ctx)).length, 1);
+  await assert.rejects(
+    () => page(PAGE_LIB, task, task.pages, ctx),
+    e => e instanceof Error && e.permanent === true
+      && e.message.includes("Blu-ray") && e.message.includes(`page ${task.pages}`) && e.message.includes(`${task.pages}-page cap`),
+  );
+});
+
+test("page mode: an empty page before the cap still ends the task normally", async () => {
+  const ctx = pagingCtx({ 1: RSS_BLU });
+  const [task] = await plan(PAGE_LIB, ctx);
+  assert.equal((await page(PAGE_LIB, task, 1, ctx)).length, 2);
+  assert.deepEqual(await page(PAGE_LIB, task, task.pages - 1, ctx), []);
+  assert.ok(ctx.logs.some(m => new RegExp(`page ${task.pages - 1} was empty`).test(m)));
+});
+
+test("page mode: a plan made with a different cap fails before any fetch", async () => {
+  const ctx = pagingCtx({ 1: RSS_BLU });
+  const [task] = await plan(PAGE_LIB, ctx);
+  const stale = { ...task, pages: task.pages - 1 };
+  const before = ctx.calls.length;
+  await assert.rejects(
+    () => page(PAGE_LIB, stale, 1, ctx),
+    e => e instanceof Error && e.permanent === true && /different page cap/.test(e.message),
+  );
+  assert.equal(ctx.calls.length, before, "no fetch on a stale plan");
+});
+
+test("page mode: a bot wall after the refusal is permanent and never read as an empty catalog", async () => {
+  const wall = ctxFor(url => /\/API\//.test(url) ? jsonRes("<h1>Forbidden</h1><p>API requests from 203.0.113.5 are forbidden.</p>", 403) : jsonRes(WALL_HTML));
+  await assert.rejects(() => plan(PAGE_LIB, wall), e => e.permanent === true && /bot wall/.test(e.message));
+});
+
+test("a 429 on the API does not fall back to the pages", async () => {
+  const busy = ctxFor(() => jsonRes("busy", 429));
+  await assert.rejects(() => plan(PAGE_LIB, busy), e => !e.permanent && /429/.test(e.message));
+  assert.equal(busy.calls.length, 1);
+  assert.match(busy.calls[0], /\/API\//);
+});
+
+test("a working API keeps the API path and never asks for a search page", async () => {
+  const ctx = pageCtx({ adminApi: true });
+  const tasks = await plan(PAGE_LIB, ctx);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].mode, undefined);
+  assert.equal(ctx.calls.length, 1);
 });

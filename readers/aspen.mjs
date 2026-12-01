@@ -2,25 +2,14 @@
 // Same grouped-work id covers every format of a title, so each format is its own task and Blu-ray is copied first
 // (the copier keeps the first id). Shelf status is copied only when a record includes available_at; the default
 // search fields omit it. A Cloudflare or Anubis page is a hard failure. This reader does not solve that wall.
+import { evidence } from "./evidence.mjs";
+
 export const system = "aspen";
 
 const PAGE = 50;
 const GAME = /game|playstation|\bps[2-5]\b|xbox|nintendo|switch|\bwii\b|game\s*boy|\b3ds\b/i;
 const WALL = /cloudflare|anubis|just a moment|attention required|making sure you|proof.of.work|cf-browser-verification|cf-challenge/i;
 const VENDOR = /^(aspendiscovery\.org|(help|community|dev)\.aspendiscovery\.org)$/;
-// A hard failure names the response it saw in one compact line: the copier publishes error messages in status.json.
-const EVIDENCE_HEADERS = [["server", "server"], ["retry-after", "retry-after"], ["cf-ray", "cf-ray"]];
-function evidence(status, headers, body) {
-  const parts = [];
-  if (status != null) parts.push("status " + status);
-  for (const [name, label] of EVIDENCE_HEADERS) {
-    const v = String(headers?.get?.(name) ?? "").replace(/\s+/g, " ").trim();
-    if (v) parts.push(label + " " + v);
-  }
-  const excerpt = String(body || "").replace(/\s+/g, " ").trim().slice(0, 200);
-  if (excerpt) parts.push(`body: "${excerpt.replace(/"/g, "'")}"`);
-  return parts.length ? " [" + parts.join("; ") + "]" : "";
-}
 function fail(message, extra, status, headers, body) {
   const suffix = evidence(status, headers, body);
   return Object.assign(new Error(message + suffix), { ...extra, evidence: suffix });

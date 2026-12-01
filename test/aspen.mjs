@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { libFromUrl, plan, page, recordTemplate, libraryName } from "../readers/aspen.mjs";
+import { evidence } from "../readers/evidence.mjs";
 
 const LIB = libFromUrl("https://roxbury.aspendiscovery.org/?browseCategory=x");
 
@@ -197,6 +198,22 @@ test("a bot wall carries the status, present headers and body, and invents no ab
     assert.ok(!/cf-ray/.test(e.message), "no cf-ray header was sent");
     return true;
   });
+});
+
+test("evidence() names the present headers in a fixed order and invents none", () => {
+  const h = (map) => ({ get: k => map[k] ?? null });
+  assert.equal(evidence(403, h({ "cf-ray": "8f1a\t2b3c", "retry-after": "  ", server: "  cloudflare  " }), " Forbidden\n API requests "),
+    ' [status 403; server cloudflare; cf-ray 8f1a 2b3c; body: "Forbidden API requests"]');
+  assert.equal(evidence(200, h({}), ""), " [status 200]");
+  assert.equal(evidence(null, null, null), "");
+  assert.equal(evidence(403, null, 'say "hi"'), ' [status 403; body: "say \'hi\'"]');
+});
+
+test("evidence() collapses whitespace and caps the body at 200 characters", () => {
+  const suffix = evidence(503, null, "  " + "a\n\t b  ".repeat(80) + "  ");
+  const excerpt = suffix.match(/body: "(.*)"\]$/)[1];
+  assert.equal(excerpt.length, 200);
+  assert.ok(!/\s{2}|[\n\t]/.test(excerpt), "whitespace runs collapsed and trimmed");
 });
 
 test("libraryName reads a title that names the library and ignores a wall", async () => {

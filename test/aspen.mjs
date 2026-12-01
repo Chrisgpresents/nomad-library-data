@@ -176,7 +176,7 @@ test("a refused address carries the status, headers and body in the message and 
   await assert.rejects(() => plan(LIB, ctx), e => {
     assert.equal(e.permanent, true);
     assert.equal(e.status, 403);
-    assert.match(e.message, /^aspen catalog refused this address \[status 403; server cloudflare; retry-after 9; cf-ray 8f1a2b3c4d5e; body: "Forbidden API requests from 203\.0\.113\.5 are forbidden\."\]$/);
+    assert.match(e.message, /^aspen catalog refused this address \[status 403; server cloudflare; retry-after 9; cf-ray 8f1a2b3c4d5e; body: "Forbidden API requests from <address> are forbidden\."\]$/);
     return true;
   });
   assert.ok(ctx.logs.some(m => /refused, reading the public search pages instead \[status 403; server cloudflare; retry-after 9; cf-ray 8f1a2b3c4d5e; body: "Forbidden/.test(m)), "the log line carries the same evidence");
@@ -214,6 +214,27 @@ test("evidence() collapses whitespace and caps the body at 200 characters", () =
   const excerpt = suffix.match(/body: "(.*)"\]$/)[1];
   assert.equal(excerpt.length, 200);
   assert.ok(!/\s{2}|[\n\t]/.test(excerpt), "whitespace runs collapsed and trimmed");
+});
+
+test("evidence() redacts an IPv4 address in the body", () => {
+  assert.equal(evidence(403, null, "API requests from 203.0.113.5 are forbidden."),
+    ' [status 403; body: "API requests from <address> are forbidden."]');
+});
+
+test("evidence() redacts IPv6 addresses in the common forms", () => {
+  assert.equal(evidence(403, null, "blocked 2001:db8:8f::1 today"), ' [status 403; body: "blocked <address> today"]');
+  assert.equal(evidence(403, null, "mapped ::ffff:192.168.0.1 here"), ' [status 403; body: "mapped <address> here"]');
+  assert.equal(evidence(403, null, "full 2001:0db8:0000:0000:0000:ff00:0042:8329 x"), ' [status 403; body: "full <address> x"]');
+  assert.equal(evidence(403, null, "compressed 2001:db8::8a2e:370:7334 x"), ' [status 403; body: "compressed <address> x"]');
+  assert.equal(evidence(403, null, "time 12:34:56 and refs aa:bb:cc"), ' [status 403; body: "time 12:34:56 and refs aa:bb:cc"]');
+});
+
+test("evidence() leaves a body with no address unchanged", () => {
+  assert.equal(evidence(500, null, "the catalog did not answer"), ' [status 500; body: "the catalog did not answer"]');
+});
+
+test("evidence() does not redact a dotted version string", () => {
+  assert.equal(evidence(503, null, "Aspen 26.10.00.47 answered"), ' [status 503; body: "Aspen 26.10.00.47 answered"]');
 });
 
 test("libraryName reads a title that names the library and ignores a wall", async () => {

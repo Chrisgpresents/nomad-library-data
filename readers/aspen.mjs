@@ -63,7 +63,7 @@ async function getJson(ctx, url) {
   const r = await ctx.fetch(url, { headers: { accept: "application/json" } });
   const txt = await r.text();
   if (r && r.ok === false) {
-    // Some Aspen sites allowlist who may call the API: the body names the address, so the evidence quotes it.
+    // Some Aspen sites allowlist who may call the API: the body names the address, so the evidence redacts it.
     if (/API requests?\s+from\s+\S+\s+are forbidden/i.test(txt)) throw fail("aspen catalog refused this address", { permanent: true, status: 403 }, r.status, r.headers, txt);
     const wall = r.status === 401 || r.status === 403 || WALL.test(txt);
     if (wall) throw fail("aspen catalog answered with a bot wall", { permanent: r.status !== 429 && r.status < 500, status: r.status }, r.status, r.headers, txt);

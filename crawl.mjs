@@ -519,7 +519,7 @@ async function finishLibrary(slug, st, name, index) {
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (!DRY) {
     writeAtomic(path.join(OUT, "snap", slug + ".json.gz"), gz);
-    index[slug] = { name: name === slug && st.libName ? st.libName : name, ...(st.rec ? { rec: st.rec, sys: st.sys, url: st.url || "" } : {}), finished, total: rows.length, bytes: gz.length, rawBytes: raw.length, expected: Object.values(st.fmts).reduce((n, v) => n + v.count, 0), pages: Object.values(st.fmts).reduce((n, v) => n + v.pages, 0) };
+    index[slug] = { name: (name === slug || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) && st.libName ? st.libName : name, ...(st.rec ? { rec: st.rec, sys: st.sys, url: st.url || "" } : {}), finished, total: rows.length, bytes: gz.length, rawBytes: raw.length, expected: Object.values(st.fmts).reduce((n, v) => n + v.count, 0), pages: Object.values(st.fmts).reduce((n, v) => n + v.pages, 0) };
   } else writeAtomic(path.join(OUT, "dry", slug + ".json.gz"), gz);
   return { result: "done", total: rows.length, bytes: gz.length };
 }

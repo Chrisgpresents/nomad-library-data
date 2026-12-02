@@ -37,6 +37,7 @@ const ROTATION_DAYS = +(process.env.ROTATION_DAYS || 7);
 const GW_GAP_MS = +(process.env.GW_GAP_MIN || 60) * 6e4, GW_BLOCK_GAP_MS = +(process.env.GW_BLOCK_GAP_MIN || 180) * 6e4;
 const GW_DAY_MAX = +(process.env.GW_DAY_MAX || 300), GW_MIN_BURST = 10;
 let gwAllow = Infinity, gwUsed = 0;          // this burst: gateway requests allowed and made
+const STUCK_RETRY_MS = +(process.env.STUCK_RETRY_DAYS || 7) * 864e5;
 const MAX_ATTEMPTS = 8;                      // after this many failed runs a library is parked as "stuck" and shown in status
 const backoffMs = n => Math.min(6 * 36e5 * n, 48 * 36e5);   // 6 h, 12 h, 18 h ... capped at 48 h between tries of a failing library
 // Scheduled copies come only from visitor requests. --only is an explicit manual override.
@@ -527,6 +528,7 @@ async function finishLibrary(slug, st, name, index) {
 // shelf with the same ids: Check at, Place a hold and saved favorites keep working, and the gateway is never asked.
 // mirrors.json: { "<bc slug>": { "reader": "<reader id>", "url": "<catalog link>", "prefix": "S232C" } }
 const MIRRORS = readJson(new URL("./mirrors.json", import.meta.url), {});
+const RETRY = readJson(new URL("./retry.json", import.meta.url), {});
 // several BiblioCommons libraries can sit on one shared catalog (a consortium), so a reader fills a list of them
 const MIRROR_MIN_KEPT = +(process.env.MIRROR_MIN_KEPT || 0.8), MIRROR_MAX_SIZE = +(process.env.MIRROR_MAX_SIZE || 1.6);
 const mirrorOf = new Map();
@@ -617,8 +619,13 @@ for (const slug of candidates) {
     : !isReader(slug) && last < now - TOPUP_MS ? "topup"
     : full < now - stale ? "refresh" : null;
   if (!need) continue;
-  if (meta.attempts >= MAX_ATTEMPTS && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }
-  if (meta.lastFailAt && now < meta.lastFailAt + backoffMs(meta.attempts || 1) && !ONLY) { waiting.push(slug); continue; }
+  // A library that failed before its reader was fixed gets a clean start (retry.json: { "<system>": "<date of the fix>" }),
+  // and a stuck one is tried once more every STUCK_RETRY_DAYS: catalogs move, come back and get repaired.
+  const fixedAt = Date.parse(RETRY[slug.split(".")[0]] || "") || 0;
+  if (meta.lastFailAt && meta.lastFailAt < fixedAt) { meta.attempts = 0; meta.lastFailAt = 0; }
+  const stuckRetry = meta.attempts >= MAX_ATTEMPTS && meta.lastFailAt && now > meta.lastFailAt + STUCK_RETRY_MS;
+  if (meta.attempts >= MAX_ATTEMPTS && !stuckRetry && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }
+  if (meta.lastFailAt && !stuckRetry && now < meta.lastFailAt + backoffMs(meta.attempts || 1) && !ONLY) { waiting.push(slug); continue; }
   queue.push({ slug, need, askedAt: asked.get(slug) ?? 0, finished: need === "topup" ? (idx.topped || idx.finished) : full, resume: !!st0 });
 }
 // new requests first (oldest request first, so nobody starves), then refreshes oldest copy first

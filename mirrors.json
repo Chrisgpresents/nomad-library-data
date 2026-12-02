@@ -10,8 +10,8 @@
   "prefix": "S142C"
  },
  "mpl": {
-  "reader": "polaris.catalog.mbln.org",
-  "url": "https://catalog.mbln.org/polaris/",
+  "reader": "polaris.catalog.mbln.org_12-1033-0-0-5",
+  "url": "https://catalog.mbln.org/Polaris/default.aspx?ctx=12.1033.0.0.5",
   "prefix": "S75C"
  },
  "chipublib": {
@@ -20,8 +20,8 @@
   "prefix": "S126C"
  },
  "bpl": {
-  "reader": "polaris.catalog.mbln.org",
-  "url": "https://catalog.mbln.org/polaris/",
+  "reader": "polaris.catalog.mbln.org_12-1033-0-0-5",
+  "url": "https://catalog.mbln.org/Polaris/default.aspx?ctx=12.1033.0.0.5",
   "prefix": "S75C"
  },
  "pbclibrary": {
@@ -45,8 +45,8 @@
   "prefix": "S171C"
  },
  "salinecountylibrary": {
-  "reader": "enterprise.midarls.ent.sirsi.net_salinecountylibrary",
-  "url": "https://midarls.ent.sirsi.net/client/en_US/salinecountylibrary",
+  "reader": "enterprise.midarls.ent.sirsi.net_default",
+  "url": "https://midarls.ent.sirsi.net/",
   "prefix": "S200C"
  },
  "wcpl": {
@@ -58,5 +58,95 @@
   "reader": "polaris.cmlibrary.polarislibrary.com",
   "url": "https://cmlibrary.polarislibrary.com/polaris/default.aspx",
   "prefix": "S235C"
+ },
+ "chandler": {
+  "reader": "polaris.chandler.polarislibrary.com_1-1033-0-0-6",
+  "url": "https://chandler.polarislibrary.com/polaris/Search/default.aspx?ctx=1.1033.0.0.6&type=Keyword",
+  "prefix": "S186C"
+ },
+ "hcpl": {
+  "reader": "enterprise.hcpl2.ent.sirsi.net_default",
+  "url": "https://hcpl2.ent.sirsi.net/",
+  "prefix": "S203C"
+ },
+ "cml": {
+  "reader": "polaris.catalog.clcohio.org_34",
+  "url": "https://catalog.clcohio.org/polaris/default.aspx?ctx=34",
+  "prefix": "S105C"
+ },
+ "westervillelibrary": {
+  "reader": "polaris.catalog.clcohio.org_34",
+  "url": "https://catalog.clcohio.org/polaris/default.aspx?ctx=34",
+  "prefix": "S105C"
+ },
+ "delawarelibrary": {
+  "reader": "polaris.catalog.clcohio.org_34",
+  "url": "https://catalog.clcohio.org/polaris/default.aspx?ctx=34",
+  "prefix": "S105C"
+ },
+ "stpl": {
+  "reader": "polaris.catalog.sttammany.lib.la.us",
+  "url": "https://catalog.sttammany.lib.la.us/polaris/search/",
+  "prefix": "S129C"
+ },
+ "tscpl": {
+  "reader": "polaris.catalog.tscpl.org",
+  "url": "https://catalog.tscpl.org/polaris/",
+  "prefix": "S112C"
+ },
+ "slpl": {
+  "reader": "polaris.stlouis.polarislibrary.com",
+  "url": "https://stlouis.polarislibrary.com/polaris/",
+  "prefix": "S198C"
+ },
+ "sonoma": {
+  "reader": "polaris.sonoma.polarislibrary.com",
+  "url": "https://sonoma.polarislibrary.com/polaris/",
+  "prefix": "S245C"
+ },
+ "wcls": {
+  "reader": "polaris.bpl-wcls.polarislibrary.com",
+  "url": "https://bpl-wcls.polarislibrary.com/polaris/",
+  "prefix": "S150C"
+ },
+ "bellingham": {
+  "reader": "polaris.bpl-wcls.polarislibrary.com",
+  "url": "https://bpl-wcls.polarislibrary.com/polaris/",
+  "prefix": "S150C"
+ },
+ "napalibrary": {
+  "reader": "polaris.napa.polarislibrary.com",
+  "url": "https://napa.polarislibrary.com/polaris/",
+  "prefix": "S242C"
+ },
+ "yumalibrary": {
+  "reader": "polaris.yuma.polarislibrary.com",
+  "url": "https://yuma.polarislibrary.com/polaris/",
+  "prefix": "S216C"
+ },
+ "multcolib": {
+  "reader": "enterprise.multcolib.ent.sirsi.net_default",
+  "url": "https://multcolib.ent.sirsi.net/client/en_US/default",
+  "prefix": "S152C"
+ },
+ "lawrence": {
+  "reader": "enterprise.lawrence.ent.sirsi.net_default",
+  "url": "https://lawrence.ent.sirsi.net/client/en_US/default",
+  "prefix": "S119C"
+ },
+ "evanstonlibrary": {
+  "reader": "polaris.ccs.polarislibrary.com",
+  "url": "https://ccs.polarislibrary.com/polaris/",
+  "prefix": "S202C"
+ },
+ "mgpl": {
+  "reader": "polaris.ccs.polarislibrary.com",
+  "url": "https://ccs.polarislibrary.com/polaris/",
+  "prefix": "S202C"
+ },
+ "palatinelibrary": {
+  "reader": "polaris.ccs.polarislibrary.com",
+  "url": "https://ccs.polarislibrary.com/polaris/",
+  "prefix": "S202C"
  }
 }

@@ -13,6 +13,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import dns from "node:dns/promises";
 import net from "node:net";
+import { evidence } from "./readers/evidence.mjs";
 
 const SITE = process.env.SITE_BASE || "https://library.nomadovernormal.com";
 const GW = process.env.GATEWAY_BASE || "https://gateway.bibliocommons.com/v2/libraries";
@@ -250,7 +251,9 @@ function readerCtx(host) {
         try {
           const r = await publicFetch(url, { ...init, headers: { "User-Agent": UA, ...(init.headers || {}) }, signal: AbortSignal.timeout(60e3) });
           if (r.ok || (init.redirect === "manual" && r.status >= 300 && r.status < 400)) return r;   // Polaris follows its own redirects for the session cookie
-          last = new Error(`HTTP ${r.status} from ${new URL(url).host}`);
+          // Readers only see a thrown error, so the response's own evidence is attached here, at the single throw site.
+          const suffix = evidence(r.status, r.headers, await r.text().catch(() => ""));
+          last = Object.assign(new Error(`HTTP ${r.status} from ${new URL(url).host}${suffix}`), { status: r.status, evidence: suffix });
           if (r.status !== 429 && r.status < 500) throw Object.assign(last, { permanent: true });
           stats[r.status === 429 ? "http429" : "http5xx"]++;
         } catch (e) {

@@ -34,6 +34,19 @@ then `publishMirror` writes the BiblioCommons copy `snap/<slug>.json.gz` with th
 saved favorites still go to BiblioCommons. A mirrored slug never uses the gateway and leaves the weekly rotation. Holds:
 a catalog whose result list shows none keeps the last count BiblioCommons gave. `mirror-survey.json` is the partial
 11.21.26 survey of which BiblioCommons libraries run which catalog underneath (verified = a record number matched).
+- **12.2.26: mirrors are the main road for BiblioCommons libraries.** 82 of the 198 copied BiblioCommons libraries are in
+  `mirrors.json` (Polaris, Enterprise, Sierra, Evergreen underneath). Found two ways: a survey that opened 2 sample
+  records per library on its own catalog (`mirror-survey.json` holds the first 36; the 12.2.26 survey of the other 162
+  found 57 more catalogs), and matching record numbers against the reader copies we already held.
+- One catalog can fill several BiblioCommons libraries (a consortium). `strip` (Sierra: `"^b"`) removes what the catalog
+  puts in front of its record number.
+- **A mirror must prove itself the first time** (`publishMirror`): the catalog has to hold at least 80% of the titles
+  BiblioCommons listed, under the same record numbers, and be at most 1.6x the size. If not, the old copy stays and
+  `status.json` `mirrors.<slug>` says `refused` with the numbers. A new mirror is filled at once from a reader copy that
+  already exists.
+- Not mirrored yet: member libraries of CCS (Illinois) that BiblioCommons shows scoped to one library (their scoped
+  copies side by side made the CCS server answer HTTP 500, so they wait), libraries on Horizon or old Symphony WebCat
+  (no reader), and about 60 whose own catalog is not public.
 - Live: bclsnj (Burlington County, Polaris, 31,784 titles vs 28,874 from BiblioCommons, shelf status from "System Availability").
 
 ## Capacity (measured 10.11.26 on GitHub-hosted runners; out of date since 11.10.26, see the weekly rotation above)
@@ -43,7 +56,8 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
 - Not done on purpose: running several runners at once to get more addresses past the allowance.
 
 ## Other catalog systems (since 11.1.26)
-- `readers/<system>.mjs` (vega, polaris, enterprise, carl, spydus, encore, open, corvina, aspen, koha) follow `readers/README.md`. A wanted entry whose id has a dot
+- `readers/<system>.mjs` (vega, polaris, enterprise, carl, spydus, encore, open, corvina, aspen, koha, and since 12.2.26
+  sierra, evergreen, apollo, atriuum, bklyn) follow `readers/README.md`. A wanted entry whose id has a dot
   (`vega.sdpl.na5.iiivega.com`) is copied by its reader through `ctx.fetch`, paced at READER_RATE (1/s) per library host,
   never through the BiblioCommons gateway. The wanted list carries the visitor's catalog link (4th field); it is kept in
   the state and in index.json for refreshes. Manual runs: `ONLY_URLS="id|url,..." node crawl.mjs --only id,...`.
@@ -62,3 +76,15 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   size the catalog reports, up to 50. Hosts tried on 11.20.26 answered Cloudflare 403 or an Anubis HTML wall (see
   `readers/aspen.md`). That is a hard failure. The reader does not solve the challenge. A catalog that returns JSON is
   copied. `available_at` is not in the default search fields, so avail stays unknown unless a record happens to include it.
+
+## Copier capacity and retries (12.2.26)
+- `READER_POOL: 24` with an 11 GB heap: 24 libraries are read side by side, one library per catalog host at a time, each
+  host asked at most once a second. Before this the copier read 6 at a time, finished about 2 libraries per 15 minutes
+  and 2 day refreshes took 4 to 8 days. First slice after: 19 libraries and 9,085 pages in 17.6 minutes.
+- Each 15 minute slice starts with `git pull`, so a reader fix or a new mirror is used without restarting the run.
+- `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A stuck
+  library is tried once more every 7 days.
+- A slice that dies leaves its last lines in the `state` branch (`last-crash.log`).
+- Walls we do not work around: Aspen (Cloudflare or Anubis on 56 of 60 hosts tried), 219 Enterprise hosts behind
+  Cloudflare, 97 Spydus hosts behind an AWS WAF captcha. Queens Public Library's reader is parked: robots.txt disallows
+  the search path it needs.

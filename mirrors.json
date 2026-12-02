@@ -519,5 +519,10 @@
   "reader": "enterprise.fvrl.ent.sirsi.net_catalog",
   "url": "https://fvrl.ent.sirsi.net/client/en_US/catalog",
   "prefix": "S237C"
+ },
+ "kcls": {
+  "reader": "evergreen.evgcatalog.kcls.org",
+  "url": "https://evgcatalog.kcls.org",
+  "prefix": "S82C"
  }
 }

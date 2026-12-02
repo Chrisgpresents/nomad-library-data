@@ -27,7 +27,9 @@ jobs:
       WANT_KEY: ${{ secrets.WANT_KEY }}
       # reader libraries copied side by side. Each library's own catalog is still asked at most once a second
       # (READER_RATE, per host), so this only sets how many different libraries are read at the same time.
-      READER_POOL: 32
+      READER_POOL: 24
+      # 32 at once ran the default 4 GB heap out (12.2.26); the runner has 16 GB
+      NODE_OPTIONS: --max-old-space-size=11000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

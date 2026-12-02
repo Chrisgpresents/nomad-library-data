@@ -45,8 +45,8 @@
   "prefix": "S171C"
  },
  "salinecountylibrary": {
-  "reader": "enterprise.midarls.ent.sirsi.net_default",
-  "url": "https://midarls.ent.sirsi.net/",
+  "reader": "enterprise.midarls.ent.sirsi.net_salinecountylibrary",
+  "url": "https://midarls.ent.sirsi.net/client/en_US/salinecountylibrary",
   "prefix": "S200C"
  },
  "wcpl": {
@@ -444,5 +444,17 @@
   "reader": "evergreen.evgcatalog.kcls.org",
   "url": "https://evgcatalog.kcls.org",
   "prefix": "S82C"
+ },
+ "glac": {
+  "reader": "encore.glendale.iii.com",
+  "url": "https://glendale.iii.com/iii/encore/",
+  "prefix": "S185C",
+  "strip": "^b"
+ },
+ "tbaypl": {
+  "reader": "encore.search.tbpl.ca",
+  "url": "https://search.tbpl.ca/iii/encore/",
+  "prefix": "S219C",
+  "strip": "^b"
  }
 }

@@ -495,7 +495,9 @@ function validate(rows, st, prev) {
   // a reader's formats can overlap much more: Enterprise catalogs that file one disc under two format values count
   // every title twice (Arrowhead 20,852 titles for a count of 42,231; Portage, Randolph, Lewis & Clark the same)
   if (expected && rows.length < expected * (st.rec ? 0.4 : 0.7)) problems.push(`only ${rows.length} unique titles for a catalog of ${expected}`);
-  if (prev?.total && rows.length < prev.total * 0.6) problems.push(`${rows.length} titles is far below the previous copy (${prev.total})`);
+  // a copy made before its reader was fixed (retry.json) may have been too big: books copied as games, a whole consortium
+  const fixedAt = Date.parse(RETRY[String(st.slug || "").split(".")[0]] || "") || 0;
+  if (prev?.total && !(prev.finished < fixedAt) && rows.length < prev.total * 0.6) problems.push(`${rows.length} titles is far below the previous copy (${prev.total})`);
   return problems;
 }
 

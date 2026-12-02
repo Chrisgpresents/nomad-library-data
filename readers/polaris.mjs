@@ -148,9 +148,12 @@ async function partsOf(lib, f, ctx) {
   // a filter the PAC ignores answers the whole catalog (books too): measure that once and skip such searches
   const allKey = lib.id + "|*";
   const ids = (h) => [...h.matchAll(/title\.aspx\?[^"]*\bcn=(\d+)/gi)].map((m) => m[1]).slice(0, 20).join(",");
-  if (!PARTS.has(allKey)) PARTS.set(allKey, ids((await results(lib, "TOM=*", 1, ctx, true)).html));
+  if (!PARTS.has(allKey)) { const a = await results(lib, "TOM=*", 1, ctx, true); PARTS.set(allKey, { ids: ids(a.html), total: a.total }); }
   const all = PARTS.get(allKey);
-  const ignored = (r) => !!all && ids(r.html) === all;   // same first records as "all formats" = the filter did nothing
+  // same first records as "all formats", or as many hits as the whole catalog = the filter did nothing. (The second test
+  // caught Denver, Topeka, Torrance, Pierce County and Davis County, where an ignored TOM=vgm came back in another order
+  // and 80,000 to 100,000 books were copied as games until 12.2.26.)
+  const ignored = (r) => (!!all.ids && ids(r.html) === all.ids) || (all.total >= 5000 && r.total >= all.total * 0.9);
   const queue = [...(lim[f] || [])];
   const listed = f === "v" || Object.values(lim).flat().some((v) => v.toLowerCase().replace(/\bnot\b.*$/, "").includes(STD[f].toLowerCase()));   // "(TOM=dvd) not (TOM=brd)" lists dvd only
   if (!listed) queue.push(STD[f]);
@@ -228,6 +231,7 @@ export async function page(lib, task, n, ctx) {
     if (part.keep && iconFormat((b.match(ICON) || [])[1] || "") !== part.keep) continue;   // keyword hit of another format
     const f = part.mixed ? iconFormat((b.match(ICON) || [])[1] || "") : task.f;
     if (!f) continue;   // a videocassette or a streaming title in the "all video" list
+    if (f === "g" && !part.mixed) { const alt = (b.match(ICON) || [])[1] || ""; if (alt && !/game|software/i.test(alt)) continue; }   // a book in a games list
     const link = b.match(/<a class="nsm-brief-action-link"[^>]*>([\s\S]*?)<\/a>/i);
     const rawTitle = link ? text(link[1]) : "";
     if (!rawTitle) continue;

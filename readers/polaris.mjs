@@ -40,7 +40,9 @@ async function baseOf(lib, ctx) {
   BASES.set(lib.id, found);
   return found;
 }
-export function recordTemplate(lib) { return (BASES.get(lib.id) || lib.base) + "/search/title.aspx?" + ctxQ(lib) + "cn={id}"; }
+// pos=1 is needed: without it the PAC sends a record link to its search page (checked 12.2.26 on Burlington, Omaha,
+// Aberdeen, Columbus: "title.aspx?cn=N" -> /search/, "title.aspx?pos=1&cn=N" -> the record).
+export function recordTemplate(lib) { return (BASES.get(lib.id) || lib.base) + "/search/title.aspx?" + ctxQ(lib) + "pos=1&cn={id}"; }
 
 // ---- session handling (cookies kept by hand; redirects followed by hand)
 const sessions = new Map();

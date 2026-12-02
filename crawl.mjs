@@ -528,7 +528,7 @@ async function finishLibrary(slug, st, name, index) {
 // BiblioCommons sits on top of each library's own catalog (Polaris, Sierra, ...), and its record ids are
 // "S<n>C<that catalog's record number>". So a reader copy of the library's own catalog can fill the BiblioCommons
 // shelf with the same ids: Check at, Place a hold and saved favorites keep working, and the gateway is never asked.
-// mirrors.json: { "<bc slug>": { "reader": "<reader id>", "url": "<catalog link>", "prefix": "S232C" } }
+// mirrors.json: { "<bc slug>": { "reader": "<reader id>", "url": "<catalog link>", "prefix": "S232C", "strip": "^b" (optional) } }
 const MIRRORS = readJson(new URL("./mirrors.json", import.meta.url), {});
 const RETRY = readJson(new URL("./retry.json", import.meta.url), {});
 // several BiblioCommons libraries can sit on one shared catalog (a consortium), so a reader fills a list of them
@@ -546,7 +546,9 @@ function publishMirror(bc, rows, when = Date.now()) {
   let old = null; try { old = JSON.parse(zlib.gunzipSync(fs.readFileSync(file))); } catch {}
   // holds: a catalog that shows none in its result list keeps the last count BiblioCommons gave us
   const oldHolds = new Map((old?.rows || []).map(r => [r[0], r[7]]));
-  const out = rows.map(r => { const id = m.prefix + r[0], x = [id, ...r.slice(1)]; x[5] = shortCover(x[5]); if (!x[7]) x[7] = oldHolds.get(id) || 0; return x; });
+  // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
+  const strip = m.strip ? new RegExp(m.strip) : null;
+  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = shortCover(x[5]); if (!x[7]) x[7] = oldHolds.get(id) || 0; return x; });
   // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
   // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
   // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.

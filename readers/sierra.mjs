@@ -1,0 +1,200 @@
+// Sierra / Millennium classic WebPAC reader ("classic catalog": /search/X, /record=b1234567).
+// Flow: GET {base}/search/X (the Advanced Keyword form) lists the library's own material types (<select name="m">);
+// plan() runs a keyword search for "*" limited to each video type (SORT=D, relevance) to count it; page() fetches the
+// browse URL the WebPAC itself links to: /search?/X*&m=g&SORT=D/X*&m=g&SORT=D&SUBKEY=*/<start>%2C<total>%2C<total>%2CB/browse
+// It is URL-only: no cookie, no session, so pages are idempotent and can be fetched in any order.
+// Sort D (relevance) on purpose: title sort (AX) and date sort stop at the server's sort limit (Cincinnati: 32,000),
+// while the relevance list pages to its real end (36,942 DVDs). The real size is the "entries 1-N" line of the list.
+export const system = "sierra";
+const DEFAULT_PER = 50;   // brief results per page; the server sets it (no URL parameter). plan() measures it per library.
+
+// ---- links
+// id = "sierra.<host>" (lowercase, "www." dropped), + "_s<N>" only when the link names a search scope:
+// "/search~S3/...", "/record=b123~S3", "/patroninfo~S3", or "?searchscope=3".
+export function libFromUrl(url) {
+  let u;
+  const s = String(url || "").trim();
+  try { u = new URL(s); } catch { try { u = new URL("https://" + s); } catch { return null; } }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  let path = u.pathname;
+  try { path = decodeURIComponent(path); } catch {}
+  const scope = (path.match(/~S(\d{1,3})(?![0-9])/i) || [])[1] || (/^\d{1,3}$/.test(u.searchParams.get("searchscope") || "") ? u.searchParams.get("searchscope") : "");
+  const sc = scope ? String(+scope) : "";
+  return { id: "sierra." + host + (sc ? "_s" + sc : ""), host, base: "https://" + u.hostname.toLowerCase(), scope: sc };
+}
+const scopeOf = (lib) => lib.scope ?? ((lib.id.match(/_s(\d+)$/) || [])[1] || "");
+const sPath = (lib) => (scopeOf(lib) ? "~S" + scopeOf(lib) : "");
+
+// {id} = the bib record number with its "b" and without the check digit, as the list gives it ("b1935053").
+export function recordTemplate(lib) { return `${lib.base}/record={id}${sPath(lib)}`; }
+
+// ---- fetch
+const dec = (s) => String(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&apos;|&#0?39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+  .replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+async function getText(ctx, url) {
+  const r = await ctx.fetch(url, { headers: { accept: "text/html" } });
+  if (r.status >= 400 || r.ok === false) throw new Error("sierra: HTTP " + r.status + " " + url.replace(/^https?:\/\/[^/]+/, "").slice(0, 60));
+  return await r.text();
+}
+
+// ---- formats: the library's own material type codes, read from the m= menu of the Advanced Keyword form
+const FORM = new Map();
+async function form(lib, ctx) {
+  if (FORM.has(lib.id)) return FORM.get(lib.id);
+  const t = await getText(ctx, `${lib.base}/search${sPath(lib)}/X`);
+  const sel = t.match(/<select[^>]*\bname="?m"?[\s>][\s\S]*?<\/select>/i)?.[0] || "";
+  if (!sel) { const e = new Error("sierra: no material type menu on /search/X (not a classic WebPAC, or a bot wall)"); e.permanent = /<html/i.test(t); throw e; }
+  const opts = [...sel.matchAll(/<option[^>]*value="?([^">]*)"?[^>]*>([^<]*)/gi)].map((m) => ({ v: m[1].trim(), l: dec(m[2]) })).filter((o) => o.v && o.v !== "-");
+  const out = { b: [], d: [], g: [], labels: opts, title: dec(t.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "") };
+  for (const o of opts) { const f = kind(o.l); if (f) out[f].push(o.v); }
+  FORM.set(lib.id, out);
+  return out;
+}
+// "DVD", "DVDs", "Adult DVD", "Blu Ray", "BLU-RAY", "4K UHD", "Video Game", "VIDEO GAME". Not "E-VIDEO", "Downloadable
+// Video", "VHS", "VIDEO/FILM" (MARINet: local VHS and 16 mm), "Book/DVD", "Audiobook on DVD", "CD-ROM", "Toys".
+export function kind(label) {
+  const s = String(label).toLowerCase();
+  if (/video ?games?|\bgames? ?(console|disc)|^games?$|nintendo|playstation|xbox/.test(s) && !/board|card|table ?top/.test(s)) return "g";
+  if (/download|e-?video|stream|online|electronic|e-?resource|vhs|cassette|book|audio|music|kit|player|equipment|playaway|cd-?rom/.test(s)) return "";
+  if (/blu-? ?ray|bluray|\b4k\b|\buhd\b/.test(s)) return "b";
+  if (/\bdvds?\b/.test(s)) return "d";
+  return "";
+}
+
+// ---- the result list
+// q: the search key exactly as the WebPAC writes it in its own paging links: "X*&m=h&SORT=D" (+ "&Da=2010&Db=2017")
+const qOf = (lib, m, da = "", db = "") => `X*${scopeOf(lib) ? "&searchscope=" + scopeOf(lib) : ""}&m=${encodeURIComponent(m)}&SORT=D` + (da || db ? `&Da=${da}&Db=${db}` : "");
+const listUrl = (lib, part, start) => {
+  const q = qOf(lib, part.m, part.da, part.db);
+  return `${lib.base}/search${sPath(lib)}?/${q}/${q}&SUBKEY=*/${start}%2C${part.count}%2C${part.count}%2CB/browse`;
+};
+const searchUrl = (lib, m, da = "", db = "") => `${lib.base}/search${sPath(lib)}/X?SEARCH=%2A${scopeOf(lib) ? "&searchscope=" + scopeOf(lib) : ""}&m=${encodeURIComponent(m)}&SORT=D` + (da || db ? `&Da=${da}&Db=${db}` : "");
+// size of the list: the relevance group lines "entries 1-36942" when shown (the "N results found" line stops at a
+// display limit, 32,000 at Cincinnati, while that list goes on to 36,942), else "N results found" / "KEYWORDS (1-50 of N)".
+export function totalOf(t) {
+  let n = 0;
+  for (const m of t.matchAll(/entries\s+\d[\d,]*\s*-\s*(\d[\d,]*)/gi)) n = Math.max(n, +m[1].replace(/,/g, ""));
+  if (n) return { count: n, sure: true };
+  const m = t.match(/([\d,]+)\s+results?\s+found/i) || t.match(/\(\s*\d[\d,]*\s*-\s*\d[\d,]*\s+of\s+([\d,]+)\s*\)/i);
+  return { count: m ? +m[1].replace(/,/g, "") : 0, sure: false };
+}
+// A list cut at the server's result limit shows a round number (32,000 at eiNetwork, where paging past it answers
+// nothing). Such a list is read in publication-year slices (Da/Db), each under the limit.
+const capped = (c) => !c.sure && c.count >= 10000 && c.count % 1000 === 0;
+const isList = (t) => /results?\s+found|entries\s+\d|KEYWORDS\s*\(|No matches found|NO ENTRIES FOUND|briefcit/i.test(t);
+
+// one block per title: split at the brief citation row (class="briefcitRow" / "briefCitRow"), else at the entry anchors
+function blocks(t) {
+  let parts = t.split(/class="briefcitRow"/i);
+  if (parts.length < 2) parts = t.split(/<a name=['"]?anchor_\d+['"]?/i);
+  return parts.slice(1);
+}
+const ID = /(?:name="save"\s+value="|[?&]save=|requestbrowse~|record=)(b\d{5,9})\b/i;
+const ON_SHELF = /^(available|check shelf|check shelves|checked in|in library|on shelf|not checked out)\b/i;
+const BLU = /blu-? ?ray|bluray|\b4k\b|\buhd\b/i;
+const PLAT = [[/switch 2/i, "Switch 2"], [/switch/i, "Switch"], [/playstation ?5|\bps5\b/i, "PS5"], [/playstation ?4|\bps4\b/i, "PS4"], [/playstation ?3|\bps3\b/i, "PS3"],
+  [/xbox series/i, "Xbox Series X"], [/xbox one/i, "Xbox One"], [/xbox 360/i, "Xbox 360"], [/\bwii u\b/i, "Wii U"], [/\bwii\b/i, "Wii"], [/\b3ds\b/i, "3DS"], [/\bnintendo ds\b/i, "DS"]];
+const MAXY = new Date().getFullYear() + 1;
+const year = (s) => { for (const m of String(s).matchAll(/(?<![\d-])(1[89]\d\d|20\d\d)(?![\d-])/g)) if (+m[1] >= 1900 && +m[1] <= MAXY) return +m[1]; return 0; };
+
+export function splitTitle(raw) {
+  let t = dec(raw).replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\((?:dvd|blu-? ?ray|bluray|4k[^)]*|video ?game|[^)]*videorecording)[^)]*\)/gi, "").replace(/\s+\/\s.*$/, "").replace(/\s*\/\s*$/, "").replace(/\s+/g, " ").trim();
+  let sub = "";
+  const i = t.search(/\s:\s|:\s/);
+  if (i > 1) { sub = t.slice(i).replace(/^\s*:\s*/, ""); t = t.slice(0, i); }
+  return [t.replace(/[\s.,;:=/]+$/, ""), sub.replace(/[\s.,;:=/]+$/, "")];
+}
+
+export function rowsOf(t, f) {
+  const rows = [], seen = new Set();
+  for (const b of blocks(t)) {
+    const id = b.match(ID)?.[1];
+    if (!id || seen.has(id)) continue;
+    const tl = b.match(/<a\s[^>]*href="[^"]*frameset[^"]*"[^>]*>([\s\S]*?)<\/a>/i) || b.match(/briefcitTitle[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/i)
+      || b.match(/<a\s[^>]*href="[^"]*record=b\d+[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!tl) continue;
+    const raw = dec(tl[1]);
+    const [title, sub] = splitTitle(raw);
+    if (!title) continue;
+    seen.add(id);
+    // details: from the title link to the ratings / copies table (publisher line, edition, call number)
+    const after = b.slice(b.indexOf(tl[0]) + tl[0].length);
+    const detail = dec(after.split(/briefcitRatings|class="bibItems|rategroup|View Locations|briefcitRequest/i)[0]);
+    const items = [...b.matchAll(/<tr[^>]*bibItemsEntry[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => dec(c[1])));
+    const media = [...b.matchAll(/briefcitMedia[\s\S]{0,200}?(?:alt="([^"]*)"|>\s*([^<\s][^<]*)<)/gi)].map((m) => m[1] || m[2] || "").join(" ");
+    const calls = items.map((c) => c.slice(0, -1).join(" ")).join(" ");
+    const hay = [raw, detail, media, calls].join(" ");
+    const disc = year(detail) || year(b.match(/<b>\s*((?:1[89]|20)\d\d)\s*<\/b>/)?.[1] || "");
+    let cover = (b.match(/<img[^>]*src="(https?:\/\/[^"]*(?:syndetics|contentcafe|chilifresh|amazon|googleusercontent|books\.google|bookcover|jacket|covers?\.)[^"]*)"/i) || [])[1] || "";
+    cover = cover.replace(/&amp;/g, "&").replace(/^http:/, "https:").replace(/\/SC\.gif/i, "/MC.GIF");
+    if (/syndetics/i.test(cover) && /isbn=\/|isbn=&|isbn=$/i.test(cover) && !/upc=\d/i.test(cover) && !/oclc=\d/i.test(cover)) cover = "";
+    const avail = items.some((c) => ON_SHELF.test(c[c.length - 1] || "")) ? 1 : 0;
+    let ff = f;
+    if (f === "d" && BLU.test(hay)) ff = "b";   // Blu-rays filed under the DVD type
+    let plat = "";
+    if (ff === "g") for (const [re, p] of PLAT) if (re.test(hay)) { plat = p; break; }
+    const holds = +(dec(b).match(/(\d+) holds? on (?:first copy returned|\d+ cop)/i) || [])[1] || 0;   // "3 holds on first copy returned of 2 copies"
+    rows.push({ id, title, sub, f: ff, disc, cover, avail, holds, subj: "", plat });
+  }
+  return rows;
+}
+
+// ---- plan / page
+async function measure(lib, m, ctx, da = "", db = "") {
+  const t = await getText(ctx, searchUrl(lib, m, da, db));
+  if (!isList(t)) throw new Error("sierra: the keyword search did not answer a result list (" + t.length + " bytes)");
+  const c = totalOf(t);
+  const shown = new Set([...t.matchAll(/name=['"]?anchor_(\d+)/gi)].map((x) => x[1])).size || rowsOf(t, "d").length;
+  c.per = c.count > shown && shown >= 10 ? shown : DEFAULT_PER;   // a full first page shows the page size
+  return c;
+}
+const SLICES = [["", 1979], [1980, 1999], [2000, 2004], [2005, 2009], [2010, 2014], [2015, 2019], [2020, ""]];
+async function slices(lib, m, ctx, lo, hi, out) {
+  const c = await measure(lib, m, ctx, lo, hi);
+  const a = lo || 1900, z = hi || MAXY;
+  if (capped(c) && z > a) {
+    const mid = Math.floor((a + z) / 2);
+    await slices(lib, m, ctx, lo, mid, out);
+    await slices(lib, m, ctx, mid + 1, hi, out);
+  } else if (c.count) {
+    if (capped(c)) ctx.log(`  sierra ${lib.host}: m=${m} year ${lo}-${hi} alone fills the result limit (${c.count}): copy of it is partial`);
+    out.push({ m, da: lo, db: hi, count: c.count, per: c.per, pages: Math.ceil(c.count / c.per) });
+  }
+}
+export async function plan(lib, ctx) {
+  const fm = await form(lib, ctx), out = [];
+  for (const f of ["b", "d", "g"]) {   // Blu-ray first: the copier keeps the first row it sees for an id
+    const parts = [];
+    for (const m of fm[f]) {
+      const c = await measure(lib, m, ctx);
+      if (!c.count) continue;
+      if (!capped(c)) { parts.push({ m, count: c.count, per: c.per, pages: Math.ceil(c.count / c.per) }); continue; }
+      const sl = [];
+      for (const [lo, hi] of SLICES) await slices(lib, m, ctx, lo, hi, sl);
+      ctx.log(`  sierra ${lib.host}: m=${m} list stops at ${c.count}; read in ${sl.length} year slices = ${sl.reduce((a, p) => a + p.count, 0)} titles (records with no year are not reachable this way)`);
+      parts.push(...sl);
+    }
+    if (parts.length) out.push({ f, pages: parts.reduce((a, p) => a + p.pages, 0), count: parts.reduce((a, p) => a + p.count, 0), parts });
+  }
+  if (!out.length) ctx.log(`  sierra ${lib.host}: no DVD, Blu-ray or game type in the m= menu: ${fm.labels.map((o) => o.v + "=" + o.l).join(", ")}`);
+  return out;
+}
+
+export async function page(lib, task, n, ctx) {
+  const parts = task.parts || (await plan(lib, ctx)).find((t) => t.f === task.f)?.parts || [];
+  let local = n, part = null;
+  for (const p of parts) { if (local <= p.pages) { part = p; break; } local -= p.pages; }
+  if (!part) return [];
+  const t = await getText(ctx, listUrl(lib, part, (local - 1) * part.per + 1));
+  if (!isList(t)) throw new Error("sierra: page " + n + " did not answer a result list (" + t.length + " bytes)");
+  return rowsOf(t, task.f);
+}
+
+const GENERIC = /^(millennium|sierra|webpac|web ?opac|innopac|encore|classic)?\s*(web\s*)?(library\s*)?(catalog|opac)?$/i;
+export async function libraryName(lib, ctx) {
+  const t = (await form(lib, ctx)).title;
+  const name = t.replace(/^hosted:\s*/i, "").replace(/\s*\/.*$/, "").replace(/\s*(advanced keyword search|keyword search|web catalog|online catalog|catalog)\s*$/i, "").trim();
+  return name && !GENERIC.test(name) && !/millennium|webpac/i.test(name) ? name : "";
+}

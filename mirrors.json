@@ -228,5 +228,197 @@
   "reader": "polaris.ccs.polarislibrary.com_9-1033-0-0-7",
   "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=9.1033.0.0.7",
   "prefix": "S202C"
+ },
+ "mysapl": {
+  "reader": "enterprise.mysapl.ent.sirsi.net_default",
+  "url": "https://mysapl.ent.sirsi.net/client/en_US/default",
+  "prefix": "S172C"
+ },
+ "dcpl": {
+  "reader": "polaris.catalog.dcplibrary.org",
+  "url": "https://catalog.dcplibrary.org/polaris/",
+  "prefix": "S123C"
+ },
+ "smpl": {
+  "reader": "enterprise.smpl.ent.sirsi.net_home",
+  "url": "https://smpl.ent.sirsi.net/client/en_US/home",
+  "prefix": "S190C"
+ },
+ "orl": {
+  "reader": "polaris.ipac.orl.bc.ca",
+  "url": "https://ipac.orl.bc.ca/polaris/",
+  "prefix": "S111C"
+ },
+ "coqlibrary": {
+  "reader": "polaris.catalog.coqlibrary.ca",
+  "url": "https://catalog.coqlibrary.ca/polaris/",
+  "prefix": "S226C"
+ },
+ "wsplibrary": {
+  "reader": "polaris.pac.wsplibrary.ca",
+  "url": "https://pac.wsplibrary.ca/polaris/",
+  "prefix": "S225C"
+ },
+ "burlingame": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "smplibrary": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "smcl": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "sbl": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "dalycity": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "menlopark": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "rcpl": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "ssf": {
+  "reader": "sierra.catalog.plsinfo.org",
+  "url": "https://catalog.plsinfo.org/",
+  "prefix": "S76C",
+  "strip": "^b"
+ },
+ "sfpl": {
+  "reader": "sierra.sflib1.sfpl.org",
+  "url": "https://sflib1.sfpl.org/",
+  "prefix": "S93C",
+  "strip": "^b"
+ },
+ "sjpl": {
+  "reader": "sierra.catalog.sjlibrary.org",
+  "url": "https://catalog.sjlibrary.org/",
+  "prefix": "S156C",
+  "strip": "^b"
+ },
+ "toledo": {
+  "reader": "sierra.catalog.toledolibrary.org",
+  "url": "https://catalog.toledolibrary.org/",
+  "prefix": "S218C",
+  "strip": "^b"
+ },
+ "dpl": {
+  "reader": "sierra.catalog.deschuteslibrary.org",
+  "url": "https://catalog.deschuteslibrary.org/",
+  "prefix": "S94C",
+  "strip": "^b"
+ },
+ "beverlyhills": {
+  "reader": "sierra.m.bhpl.org",
+  "url": "https://m.bhpl.org/",
+  "prefix": "S230C",
+  "strip": "^b"
+ },
+ "chpl": {
+  "reader": "sierra.catalog.chapelhillpubliclibrary.org",
+  "url": "https://catalog.chapelhillpubliclibrary.org/",
+  "prefix": "S92C",
+  "strip": "^b"
+ },
+ "poudrelibraries": {
+  "reader": "sierra.catalog.poudrelibraries.org",
+  "url": "https://catalog.poudrelibraries.org/",
+  "prefix": "S243C",
+  "strip": "^b"
+ },
+ "cals": {
+  "reader": "sierra.vera.cals.lib.ar.us",
+  "url": "https://vera.cals.lib.ar.us",
+  "prefix": "S100C",
+  "strip": "^b"
+ },
+ "jeffcolibrary": {
+  "reader": "sierra.sable.jefferson.lib.co.us",
+  "url": "http://sable.jefferson.lib.co.us",
+  "prefix": "S132C",
+  "strip": "^b"
+ },
+ "naperlib": {
+  "reader": "sierra.library.naperville-lib.org",
+  "url": "https://library.naperville-lib.org",
+  "prefix": "S213C",
+  "strip": "^b"
+ },
+ "plymc": {
+  "reader": "sierra.catalog.libraryvisit.org",
+  "url": "https://catalog.libraryvisit.org",
+  "prefix": "S131C",
+  "strip": "^b"
+ },
+ "fvrl": {
+  "reader": "sierra.catalogue.fvrl.bc.ca",
+  "url": "https://catalogue.fvrl.bc.ca",
+  "prefix": "S21C",
+  "strip": "^b"
+ },
+ "hayward": {
+  "reader": "sierra.catalog.hayward-ca.gov",
+  "url": "https://catalog.hayward-ca.gov",
+  "prefix": "S180C",
+  "strip": "^b"
+ },
+ "pima": {
+  "reader": "sierra.librarycatalog.pima.gov",
+  "url": "http://librarycatalog.pima.gov",
+  "prefix": "S91C",
+  "strip": "^b"
+ },
+ "yourlibrary": {
+  "reader": "sierra.sierra.yourlibrary.ca",
+  "url": "https://sierra.yourlibrary.ca",
+  "prefix": "S101C",
+  "strip": "^b"
+ },
+ "cincinnatilibrary": {
+  "reader": "sierra.classic.cincinnatilibrary.org",
+  "url": "https://classic.cincinnatilibrary.org",
+  "prefix": "S170C",
+  "strip": "^b"
+ },
+ "marinet": {
+  "reader": "sierra.marinet.lib.ca.us",
+  "url": "https://marinet.lib.ca.us",
+  "prefix": "S113C",
+  "strip": "^b"
+ },
+ "marinlibrary": {
+  "reader": "sierra.marinet.lib.ca.us",
+  "url": "https://marinet.lib.ca.us",
+  "prefix": "S113C",
+  "strip": "^b"
+ },
+ "denton": {
+  "reader": "sierra.library.cityofdenton.com",
+  "url": "https://library.cityofdenton.com",
+  "prefix": "S127C",
+  "strip": "^b"
  }
 }

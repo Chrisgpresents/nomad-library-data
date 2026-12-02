@@ -420,5 +420,104 @@
   "url": "https://library.cityofdenton.com",
   "prefix": "S127C",
   "strip": "^b"
+ },
+ "acl": {
+  "reader": "sierra.catalog.einetwork.net",
+  "url": "https://catalog.einetwork.net",
+  "prefix": "S209C",
+  "strip": "^b"
+ },
+ "lvccld": {
+  "reader": "sierra.ilsdb.lvccld.org",
+  "url": "https://ilsdb.lvccld.org",
+  "prefix": "S134C",
+  "strip": "^b"
+ },
+ "skokielibrary": {
+  "reader": "sierra.catalog.skokielibrary.info",
+  "url": "https://catalog.skokielibrary.info",
+  "prefix": "S133C",
+  "strip": "^b"
+ },
+ "sppl": {
+  "reader": "sierra.alpha.stpaul.lib.mn.us",
+  "url": "https://alpha.stpaul.lib.mn.us",
+  "prefix": "S138C",
+  "strip": "^b"
+ },
+ "greenelibrary": {
+  "reader": "sierra.gcpl.iii.com",
+  "url": "https://gcpl.iii.com",
+  "prefix": "S137C",
+  "strip": "^b"
+ },
+ "oaklandlibrary": {
+  "reader": "sierra.catalog.oaklandlibrary.org",
+  "url": "https://catalog.oaklandlibrary.org",
+  "prefix": "S183C",
+  "strip": "^b"
+ },
+ "paloalto": {
+  "reader": "sierra.cpalo.iii.com",
+  "url": "https://cpalo.iii.com",
+  "prefix": "S136C",
+  "strip": "^b"
+ },
+ "greenwichlibrary": {
+  "reader": "sierra.pac.greenwichlibrary.org",
+  "url": "https://pac.greenwichlibrary.org",
+  "prefix": "S86C",
+  "strip": "^b"
+ },
+ "cambridgepl": {
+  "reader": "sierra.search.ideaexchange.org",
+  "url": "https://search.ideaexchange.org",
+  "prefix": "S207C",
+  "strip": "^b"
+ },
+ "wccls": {
+  "reader": "polaris.catalog.wccls.org",
+  "url": "https://catalog.wccls.org/polaris/",
+  "prefix": "S143C"
+ },
+ "sno-isle": {
+  "reader": "polaris.pac.sno-isle.org",
+  "url": "https://pac.sno-isle.org/polaris/",
+  "prefix": "S121C"
+ },
+ "wbrl": {
+  "reader": "polaris.wbrl.polarislibrary.com",
+  "url": "https://wbrl.polarislibrary.com/polaris/",
+  "prefix": "S204C"
+ },
+ "rclreads": {
+  "reader": "polaris.rcl.polarislibrary.com",
+  "url": "https://rcl.polarislibrary.com/polaris/",
+  "prefix": "S244C"
+ },
+ "guelphpl": {
+  "reader": "polaris.catalog.guelphpl.ca",
+  "url": "https://catalog.guelphpl.ca/polaris/",
+  "prefix": "S239C"
+ },
+ "krl": {
+  "reader": "polaris.catalog.krl.org",
+  "url": "https://catalog.krl.org/polaris/",
+  "prefix": "S206C"
+ },
+ "laurellibrary": {
+  "reader": "polaris.catalog.laurellibrary.org",
+  "url": "https://catalog.laurellibrary.org/polaris/",
+  "prefix": "S178C"
+ },
+ "newmarketpl": {
+  "reader": "polaris.newmarket.polarislibrary.com",
+  "url": "https://newmarket.polarislibrary.com/polaris/",
+  "prefix": "S211C"
+ },
+ "fvrlibraries": {
+  "reader": "enterprise.fvrl.ent.sirsi.net_catalog",
+  "url": "https://fvrl.ent.sirsi.net/client/en_US/catalog",
+  "prefix": "S237C"
  }
 }

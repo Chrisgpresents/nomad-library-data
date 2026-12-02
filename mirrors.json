@@ -148,5 +148,85 @@
   "reader": "polaris.ccs.polarislibrary.com",
   "url": "https://ccs.polarislibrary.com/polaris/",
   "prefix": "S202C"
+ },
+ "desplaines": {
+  "reader": "polaris.ccs.polarislibrary.com_14-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=14.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "mppl": {
+  "reader": "polaris.ccs.polarislibrary.com_93-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=93.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "nmdl": {
+  "reader": "polaris.ccs.polarislibrary.com_45-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=45.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "mchenrylibrary": {
+  "reader": "polaris.ccs.polarislibrary.com_43-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=43.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "parkridge": {
+  "reader": "polaris.ccs.polarislibrary.com_49-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=49.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "aapld": {
+  "reader": "polaris.ccs.polarislibrary.com_5-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=5.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "hplibrary": {
+  "reader": "polaris.ccs.polarislibrary.com_33-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=33.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "crystallake": {
+  "reader": "polaris.ccs.polarislibrary.com_12-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=12.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "fremontlibrary": {
+  "reader": "polaris.ccs.polarislibrary.com_26-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=26.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "lvdl": {
+  "reader": "polaris.ccs.polarislibrary.com_39-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=39.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "elalibrary": {
+  "reader": "polaris.ccs.polarislibrary.com_16-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=16.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "waukeganpl": {
+  "reader": "polaris.ccs.polarislibrary.com_97-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=97.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "foxrivervalley": {
+  "reader": "polaris.ccs.polarislibrary.com_23-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=23.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "wnpl": {
+  "reader": "polaris.ccs.polarislibrary.com_90-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=90.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "rmlib": {
+  "reader": "polaris.ccs.polarislibrary.com_105-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=105.1033.0.0.7",
+  "prefix": "S202C"
+ },
+ "caryarea": {
+  "reader": "polaris.ccs.polarislibrary.com_9-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=9.1033.0.0.7",
+  "prefix": "S202C"
  }
 }

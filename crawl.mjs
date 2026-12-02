@@ -548,9 +548,15 @@ function publishMirror(bc, rows, when = Date.now()) {
   let old = null; try { old = JSON.parse(zlib.gunzipSync(fs.readFileSync(file))); } catch {}
   // holds: a catalog that shows none in its result list keeps the last count BiblioCommons gave us
   const oldHolds = new Map((old?.rows || []).map(r => [r[0], r[7]]));
+  // genres: BiblioCommons tagged titles from their subjects (TV, documentary, foreign, family...); the catalog
+  // underneath often has no subjects in its result list, so a title keeps every tag it had before (the last copy,
+  // or seed/tags/<slug>.json.gz, saved from the last BiblioCommons copies on 12.2.26) and adds whatever is new.
+  const oldTags = new Map((old?.rows || []).filter(r => r[8]).map(r => [r[0], r[8]]));
+  try { for (const [id, t] of Object.entries(JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/tags/${bc}.json.gz`, import.meta.url)))))) oldTags.set(id, [oldTags.get(id), t].filter(Boolean).join(",")); } catch {}
+  const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(","), ...before.split(",")].filter(Boolean))].join(",") : now;
   // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
   const strip = m.strip ? new RegExp(m.strip) : null;
-  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = shortCover(x[5]); if (!x[7]) x[7] = oldHolds.get(id) || 0; return x; });
+  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = shortCover(x[5]); if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
   // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
   // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
   // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.

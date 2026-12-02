@@ -492,7 +492,9 @@ function validate(rows, st, prev) {
   const bad = rows.filter(r => !Array.isArray(r) || r.length !== 15 || !r[0] || !r[1]).length;
   if (bad > rows.length * 0.02) problems.push(`${bad} malformed rows`);
   // several results can share one representative record, so unique rows run 5 to 15 percent under the catalog's count
-  if (expected && rows.length < expected * 0.7) problems.push(`only ${rows.length} unique titles for a catalog of ${expected}`);
+  // a reader's formats can overlap much more: Enterprise catalogs that file one disc under two format values count
+  // every title twice (Arrowhead 20,852 titles for a count of 42,231; Portage, Randolph, Lewis & Clark the same)
+  if (expected && rows.length < expected * (st.rec ? 0.4 : 0.7)) problems.push(`only ${rows.length} unique titles for a catalog of ${expected}`);
   if (prev?.total && rows.length < prev.total * 0.6) problems.push(`${rows.length} titles is far below the previous copy (${prev.total})`);
   return problems;
 }

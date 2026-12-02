@@ -62,7 +62,8 @@ jobs:
           START=$(date +%s); FAIL=0; PUBLISHED=0
           for i in $(seq 1 24); do
             git pull -q --ff-only || true   # a reader fix or a new mirror pushed during this run is used from the next slice on
-            rc=0; node crawl.mjs --out out --state state --budget-min 15 $ONLY_ARG 2>&1 | tee slice.log; rc=${PIPESTATUS[0]}
+            rc=0; { node crawl.mjs --out out --state state --budget-min 15 $ONLY_ARG 2>&1 || echo "$?" > rc.txt; } | tee slice.log || true
+            if [ -f rc.txt ]; then rc=$(cat rc.txt); rm -f rc.txt; fi
             # a slice that died keeps its last lines where they can be read while the run is still going (state branch)
             case "$rc" in 0|3|5|6) ;; *) { date -u +%FT%TZ; echo "exit $rc"; tail -60 slice.log | cut -c1-400; } > state/last-crash.log ;; esac
             if [ "$rc" != 3 ]; then

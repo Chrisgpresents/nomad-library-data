@@ -734,10 +734,18 @@ async function bcLine() {
     if ((await workOn(q)) === "stop") return;
   }
 }
+// One library per catalog host at a time: branches of a consortium share one server, and several copies side by side
+// (even paced at one request a second in total) made CCS answer HTTP 500 on 12.2.26.
+const hostOf = id => id.slice(id.indexOf(".") + 1).split("_")[0], busyHosts = new Set();
 async function readerLine() {
   while (rdQueue.length) {
     if (Date.now() > DEADLINE) { paused = true; return; }
-    if ((await workOn(rdQueue.shift())) === "stop") return;
+    const i = rdQueue.findIndex(q => !busyHosts.has(hostOf(q.slug)));
+    if (i < 0) { await sleep(2000); continue; }   // every waiting library's host is being read by another line
+    const q = rdQueue.splice(i, 1)[0], h = hostOf(q.slug);
+    busyHosts.add(h);
+    let r; try { r = await workOn(q); } finally { busyHosts.delete(h); }
+    if (r === "stop") return;
   }
 }
 // a burst is booked before its first request, so a crash can't turn it into two bursts in a row

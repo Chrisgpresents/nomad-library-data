@@ -527,20 +527,35 @@ async function finishLibrary(slug, st, name, index) {
 // shelf with the same ids: Check at, Place a hold and saved favorites keep working, and the gateway is never asked.
 // mirrors.json: { "<bc slug>": { "reader": "<reader id>", "url": "<catalog link>", "prefix": "S232C" } }
 const MIRRORS = readJson(new URL("./mirrors.json", import.meta.url), {});
-const mirrorOf = new Map(Object.entries(MIRRORS).map(([bc, m]) => [m.reader, bc]));
+// several BiblioCommons libraries can sit on one shared catalog (a consortium), so a reader fills a list of them
+const MIRROR_MIN_KEPT = +(process.env.MIRROR_MIN_KEPT || 0.8), MIRROR_MAX_SIZE = +(process.env.MIRROR_MAX_SIZE || 1.6);
+const mirrorOf = new Map();
+for (const [bc, m] of Object.entries(MIRRORS)) mirrorOf.set(m.reader, [...(mirrorOf.get(m.reader) || []), bc]);
 // "https://secure.syndetics.com/index.aspx?isbn=X/SC.GIF&client=c&upc=U&oclc=O" -> "~X~U~O" (the site's short form)
 function shortCover(c) {
   if (!/syndetics\.com/i.test(c || "")) return c || "";
   const q = k => (c.match(new RegExp("[?&]" + k + "=([^&/]*)", "i")) || [])[1] || "";
   return "~" + q("isbn") + "~" + q("upc") + "~" + q("oclc");
 }
-function publishMirror(bc, rows) {
+function publishMirror(bc, rows, when = Date.now()) {
   const m = MIRRORS[bc], file = path.join(OUT, "snap", bc + ".json.gz");
   let old = null; try { old = JSON.parse(zlib.gunzipSync(fs.readFileSync(file))); } catch {}
   // holds: a catalog that shows none in its result list keeps the last count BiblioCommons gave us
   const oldHolds = new Map((old?.rows || []).map(r => [r[0], r[7]]));
   const out = rows.map(r => { const id = m.prefix + r[0], x = [id, ...r.slice(1)]; x[5] = shortCover(x[5]); if (!x[7]) x[7] = oldHolds.get(id) || 0; return x; });
-  const now = Date.now();
+  // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
+  // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
+  // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.
+  if (old?.rows?.length && index[bc]?.src !== m.reader) {
+    const have = new Set(out.map(x => x[0])), kept = old.rows.filter(r => have.has(r[0])).length / old.rows.length, size = out.length / old.rows.length;
+    if (kept < MIRROR_MIN_KEPT || size > MIRROR_MAX_SIZE) {
+      (status.mirrors ||= {})[bc] = { state: "refused", reader: m.reader, copy: index[m.reader]?.finished || 0, kept: +kept.toFixed(3), size: +size.toFixed(2), at: new Date().toISOString() };
+      log(`::warning::mirror ${bc} refused: ${m.reader} holds ${(kept * 100).toFixed(0)}% of its titles and is ${size.toFixed(2)}x its size`);
+      return false;
+    }
+    (status.mirrors ||= {})[bc] = { state: "proven", reader: m.reader, kept: +kept.toFixed(3), size: +size.toFixed(2), at: new Date().toISOString() };
+  }
+  const now = when;
   const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(old?.sc || "")},"src":${JSON.stringify(m.reader.split(".")[0])},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (DRY) { writeAtomic(path.join(OUT, "dry", bc + ".json.gz"), gz); return; }
@@ -548,6 +563,7 @@ function publishMirror(bc, rows) {
   index[bc] = { ...(index[bc] || {}), name: index[bc]?.name || names.get(bc) || bc, finished: now, full: now, topped: now, total: out.length, bytes: gz.length, rawBytes: raw.length, src: m.reader };
   status.libraries[bc] = { state: "copied", finished: now, total: out.length, name: index[bc].name, via: m.reader };
   log(`mirror ${bc}: ${out.length} titles from ${m.reader}`);
+  return true;
 }
 
 // ---- which libraries, in what order ------------------------------------------------------------
@@ -630,9 +646,18 @@ if (ROTATING) {
   log(`rotation: ${G.rot.refreshed} of ${Math.ceil(bcCopies.length / ROTATION_DAYS)} BiblioCommons copies topped today (${overdue} older than ${ROTATION_DAYS} days), ${G.rot.requests} of ${GW_DAY_MAX} gateway requests used, burst ${gwBurst()}`);
 }
 log(`${candidates.length} candidate libraries, ${queue.length} to work on (${queue.filter(q => q.need === "new").length} new, ${queue.filter(q => q.need === "topup").length} top-up, ${queue.filter(q => q.need === "refresh").length} refresh), ${waiting.length} waiting out a backoff, ${Object.keys(index).length} copied, budget ${(BUDGET_MS / 6e4).toFixed(0)} min, parallel ${PAR}`);
+// a library newly added to mirrors.json is filled at once from the reader copy that already exists (dated as that copy)
+let mirroredNow = 0;
+if (!ONLY) for (const [bc, m] of Object.entries(MIRRORS)) {
+  const src = index[m.reader];
+  if (!src || !(index[bc] || names.has(bc)) || (index[bc]?.src === m.reader && index[bc].finished >= src.finished) ||
+    (status.mirrors?.[bc]?.state === "refused" && status.mirrors[bc].reader === m.reader && status.mirrors[bc].copy >= src.finished)) continue;
+  try { publishMirror(bc, JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", m.reader + ".json.gz")))).rows, src.finished) && mirroredNow++; }
+  catch (e) { log(`::warning::mirror ${bc}: could not read the copy of ${m.reader} (${cleanError(e.message)})`); }
+}
 if (!queue.length) {
   for (const s of waiting) status.libraries[s] = { ...status.libraries[s], state: "waiting after failures" };
-  writeStatus(0); log("nothing to do right now"); process.exit(3);
+  writeStatus(0); log("nothing to do right now"); process.exit(mirroredNow ? 0 : 3);
 }
 
 let failed = 0, doneCount = 0, paused = false, blocked = false;
@@ -662,7 +687,7 @@ async function workOn(q) {
   try {
     r = isReader(slug) ? await crawlReader(slug, st) : await crawlLibrary(slug, st);
     if (r.result === "done") r = await finishLibrary(slug, st, name, index);
-    if (r.result === "done" && mirrorOf.has(slug)) publishMirror(mirrorOf.get(slug), st.rows);
+    if (r.result === "done") for (const bc of mirrorOf.get(slug) || []) if (index[bc] || names.has(bc)) publishMirror(bc, st.rows);
   } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : { result: "failed", error: e.message }; }
   const secs = ((Date.now() - t) / 1e3).toFixed(0);
   if (r.result === "done") {

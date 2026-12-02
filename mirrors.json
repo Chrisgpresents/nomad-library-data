@@ -1,3 +1,62 @@
 {
-  "bclsnj": { "reader": "polaris.bcls.polarislibrary.com", "url": "https://bcls.polarislibrary.com/polaris/", "prefix": "S232C" }
+ "bclsnj": {
+  "reader": "polaris.bcls.polarislibrary.com",
+  "url": "https://bcls.polarislibrary.com/polaris/",
+  "prefix": "S232C"
+ },
+ "hcplc": {
+  "reader": "polaris.catalog.hcplc.org",
+  "url": "https://catalog.hcplc.org/polaris/",
+  "prefix": "S142C"
+ },
+ "mpl": {
+  "reader": "polaris.catalog.mbln.org",
+  "url": "https://catalog.mbln.org/polaris/",
+  "prefix": "S75C"
+ },
+ "chipublib": {
+  "reader": "polaris.chicago.polarislibrary.com",
+  "url": "https://chicago.polarislibrary.com/polaris/",
+  "prefix": "S126C"
+ },
+ "bpl": {
+  "reader": "polaris.catalog.mbln.org",
+  "url": "https://catalog.mbln.org/polaris/",
+  "prefix": "S75C"
+ },
+ "pbclibrary": {
+  "reader": "enterprise.pbcls.ent.sirsi.net_pbcls",
+  "url": "https://pbcls.ent.sirsi.net/client/en_US/pbcls",
+  "prefix": "S212C"
+ },
+ "omaha": {
+  "reader": "polaris.omaha.polarislibrary.com",
+  "url": "https://omaha.polarislibrary.com/polaris/default.aspx",
+  "prefix": "S240C"
+ },
+ "dayton": {
+  "reader": "polaris.pac.daytonmetrolibrary.org",
+  "url": "https://pac.daytonmetrolibrary.org/polaris/",
+  "prefix": "S205C"
+ },
+ "fulcolibrary": {
+  "reader": "enterprise.afpl.ent.sirsi.net_default",
+  "url": "https://afpl.ent.sirsi.net/",
+  "prefix": "S171C"
+ },
+ "salinecountylibrary": {
+  "reader": "enterprise.midarls.ent.sirsi.net_salinecountylibrary",
+  "url": "https://midarls.ent.sirsi.net/client/en_US/salinecountylibrary",
+  "prefix": "S200C"
+ },
+ "wcpl": {
+  "reader": "polaris.catalog.warrenpl.org",
+  "url": "https://catalog.warrenpl.org/polaris/",
+  "prefix": "S222C"
+ },
+ "cmlibrary": {
+  "reader": "polaris.cmlibrary.polarislibrary.com",
+  "url": "https://cmlibrary.polarislibrary.com/polaris/default.aspx",
+  "prefix": "S235C"
+ }
 }

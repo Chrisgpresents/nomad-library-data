@@ -25,6 +25,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: b2e213e3c7454d17fdfaf60ecde63e27
       COPIES_URL: https://nomad-library-copies.pages.dev
       WANT_KEY: ${{ secrets.WANT_KEY }}
+      # reader libraries copied side by side. Each library's own catalog is still asked at most once a second
+      # (READER_RATE, per host), so this only sets how many different libraries are read at the same time.
+      READER_POOL: 32
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

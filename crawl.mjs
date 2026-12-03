@@ -238,7 +238,64 @@ function cleanError(msg) {
 }
 const READER_RATE = +(process.env.READER_RATE || 1);   // requests per second to any one library's own catalog
 const hostSlots = new Map();
-function readerCtx(host) {
+// ---- Evergreen pacing (issue #74, 12.3.26) ---------------------------------------------------------------------
+// A system host (Galen Charlton) blocked us: 146 requests in one minute to one shared catalog reached through six
+// library addresses, each paced on its own. Now, per the host's asks:
+//  - pacing is per shared catalog: libraries whose addresses resolve to the same server share one clock;
+//  - at most one search (open-ils.search.*) every 2 minutes, at most one record call (supercat) every 5 seconds,
+//    every other request also 5 seconds apart; twice as slow from 8 a.m. Eastern to 9 p.m. Pacific (US daytime);
+//  - any answer other than 200 (or a timeout) stops that catalog for 6 h, doubling up to 48 h, with no retries;
+//  - the clocks are saved in the state folder, so the 15 minute slices of a run can't restart them.
+const EG_SEARCH_MS = +(process.env.EG_SEARCH_SEC ?? 120) * 1e3, EG_RECORD_MS = +(process.env.EG_RECORD_SEC ?? 5) * 1e3;
+const EG_HOLD_MS = n => Math.min(6 * 36e5 * 2 ** Math.max(0, n - 1), 48 * 36e5);
+const egPacePath = () => path.join(STATE, "evergreen-pace.json");
+let egPace = null;
+const egLoad = () => (egPace ||= readJson(egPacePath(), {}));
+const egSave = () => { try { fs.writeFileSync(egPacePath(), JSON.stringify(egPace)); } catch {} };
+const egGroups = new Map();
+async function egGroup(host) {
+  if (!egGroups.has(host)) {
+    let key = host.split(".").slice(-2).join(".");
+    try { const a = await dns.lookup(host, { all: true }); const v4 = a.find(x => x.family === 4) || a[0]; if (v4) key = v4.address; } catch {}
+    egGroups.set(host, key);
+  }
+  return egGroups.get(host);
+}
+function egDaytime(t = Date.now()) {
+  const h = +new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(t);
+  return h >= 8;   // 8 a.m. Eastern to midnight Eastern (= 9 p.m. Pacific)
+}
+let egChain = Promise.resolve();   // one Evergreen request booked at a time, so two lines can't take the same slot
+async function egWait(host, url) {
+  const g = await egGroup(host), P = egLoad(), s = (P[g] ||= { search: 0, any: 0, hold: 0, strikes: 0, hosts: [] });
+  if (!s.hosts.includes(host)) s.hosts.push(host);
+  const turn = egChain.then(async () => {
+    if (s.hold > Date.now()) throw Object.assign(new Error(`catalog server resting after a non-200 answer until ${new Date(s.hold).toISOString()}`), { permanent: true, resting: true });
+    const isSearch = /method=open-ils\.search\./.test(url), k = egDaytime() ? 2 : 1;
+    const at = Math.max(Date.now(), s.any + EG_RECORD_MS * k, isSearch ? s.search + EG_SEARCH_MS * k : 0);
+    if (at > Date.now()) await sleep(at - Date.now());
+    s.any = Date.now(); if (isSearch) s.search = s.any; egSave();
+  });
+  egChain = turn.catch(() => {});
+  await turn;
+  return s;
+}
+function egRest(s, why) { s.strikes = (s.strikes || 0) + 1; s.hold = Date.now() + EG_HOLD_MS(s.strikes); egSave(); log(`::warning::evergreen ${s.hosts.join(", ")}: ${why}, resting until ${new Date(s.hold).toISOString()}`); }
+function readerCtx(host, sys = "") {
+  if (sys === "evergreen") return {
+    log,
+    async fetch(url, init = {}) {
+      const s = await egWait(host, url);
+      stats.requests++;
+      let r;
+      try { r = await publicFetch(url, { ...init, headers: { "User-Agent": UA, ...(init.headers || {}) }, signal: AbortSignal.timeout(60e3) }); }
+      catch (e) { if (e.permanent) throw e; if (e.name === "TimeoutError" || e.name === "AbortError") stats.timeouts++; egRest(s, "no answer (" + cleanError(e.message) + ")"); throw Object.assign(e, { permanent: true }); }
+      if (r.status === 200) { if (s.strikes) { s.strikes = 0; egSave(); } return r; }
+      if (r.status === 429) stats.http429++; else if (r.status >= 500) stats.http5xx++; else if (r.status === 403) stats.http403++;
+      egRest(s, "HTTP " + r.status);
+      throw Object.assign(new Error(`HTTP ${r.status} from ${new URL(url).host}`), { permanent: true });
+    },
+  };
   return {
     log,
     async fetch(url, init = {}) {
@@ -276,7 +333,7 @@ function shapeReader(x) {
 async function crawlReader(id, st) {
   const R = await readerFor(id);
   st.url = st.url || urls.get(id) || index[id]?.url || "";
-  const lib = readerLib(R, id, st.url), ctx = readerCtx(lib.host);
+  const lib = readerLib(R, id, st.url), ctx = readerCtx(lib.host, R.system);
   if (!st.plan) {
     st.plan = await R.plan(lib, ctx);
     if (!st.plan.length) return { result: "failed", error: "the catalog lists no DVDs, Blu-rays or games" };
@@ -533,6 +590,8 @@ async function finishLibrary(slug, st, name, index) {
 // mirrors.json: { "<bc slug>": { "reader": "<reader id>", "url": "<catalog link>", "prefix": "S232C", "strip": "^b" (optional) } }
 const MIRRORS = readJson(new URL("./mirrors.json", import.meta.url), {});
 const RETRY = readJson(new URL("./retry.json", import.meta.url), {});
+// hold.json: { "<system>": "why" } = no requests at all to that kind of catalog; the copies already made stay served
+const HOLD = readJson(new URL("./hold.json", import.meta.url), {});
 // several BiblioCommons libraries can sit on one shared catalog (a consortium), so a reader fills a list of them
 const MIRROR_MIN_KEPT = +(process.env.MIRROR_MIN_KEPT || 0.8), MIRROR_MAX_SIZE = +(process.env.MIRROR_MAX_SIZE || 1.6);
 const mirrorOf = new Map();
@@ -618,11 +677,13 @@ for (const [bc, m] of Object.entries(MIRRORS)) if (index[bc] || names.has(bc)) {
 let candidates = (ONLY ? ONLY.split(",") : [...names.keys()]).map(s => MIRRORS[s]?.reader || s).filter((s, i, a) => !MIRRORS[s] && a.indexOf(s) === i);
 const queue = [], waiting = [];
 for (const slug of candidates) {
+  if (isReader(slug) && HOLD[slug.split(".")[0]]) { log(`on hold, not copied: ${slug} (${HOLD[slug.split(".")[0]]})`); continue; }
   const st0 = readJson(path.join(STATE, slug + ".json"), null);
   const meta = status.libraries[slug] || {};
   const idx = index[slug];
   // reader copies are cheap (a few dozen requests) and carry the shelf status the movie page shows, so they refresh every 2 days
-  const stale = isReader(slug) ? +(process.env.READER_STALE_DAYS || 2) * 864e5 : STALE_MS;
+  // Evergreen copies are slow by design (issue #74), so they refresh weekly, not every 2 days
+  const stale = !isReader(slug) ? STALE_MS : slug.startsWith("evergreen.") ? 7 * 864e5 : +(process.env.READER_STALE_DAYS || 2) * 864e5;
   const full = idx?.full || idx?.finished || 0;
   // a BiblioCommons copy gets its new arrivals daily (cheap) and a full re-copy every STALE_DAYS (shelf status, removals)
   const last = idx ? idx.topped || idx.finished : 0;

@@ -1,7 +1,7 @@
 # nomad-library-data
 The library copier behind [Nomad Library](https://library.nomadovernormal.com). Site code, issues and the contributor guide: [Chrisgpresents/nomad-library](https://github.com/Chrisgpresents/nomad-library).
 
-**Want your library's catalog system supported?** Write a reader: start with [readers/README.md](readers/README.md) (the interface) and a working reader like [readers/vega.mjs](readers/vega.mjs), test it with `node test/e2e.mjs`, and open a pull request here. Find your system's issue under [library-request](https://github.com/Chrisgpresents/nomad-library/labels/library-request). Readers must stay polite: pace requests (1 per second per host), and never get around bot protection a library has put up.
+**Want your library's catalog system supported?** Write a reader: start with [readers/README.md](readers/README.md) (the interface) and a working reader like [readers/vega.mjs](readers/vega.mjs), test it with `node test/e2e.mjs`, and open a pull request here. Find your system's issue under [library-request](https://github.com/Chrisgpresents/nomad-library/labels/library-request). Readers must stay polite: the copier paces every request for you (see "How the copier treats a library's catalog" below), and a reader never gets around bot protection a library has put up.
 
 Licensed under the [GNU AGPL v3](LICENSE).
 
@@ -55,10 +55,39 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
 - Throughput is therefore about 95,000 requests a day, roughly 89 average libraries (mean 26,652 titles, 1,069 requests). 100 requested libraries take about a day, 300 about 3 days. Copies refresh every 14 days (a 300 library steady state uses about 22% of capacity).
 - Not done on purpose: running several runners at once to get more addresses past the allowance.
 
+## How the copier treats a library's catalog (since 12.3.26)
+A library's catalog is a small public server with patrons on it. The copier should be barely noticeable. After a
+catalog host wrote in ([issue 74](https://github.com/Chrisgpresents/nomad-library/issues/74): 146 requests in one
+minute to one shared catalog, reached through six addresses we paced separately), every request to a library's own
+catalog goes through `polite.mjs`:
+- **One clock per shared server.** One library address is asked at most once every 5 seconds. Addresses on the same
+  server (same parent domain, or the same IP address) together get at most one request every 2 seconds. Before: once a
+  second per address, with up to 24 addresses of one server at the same time.
+- **Never faster than it answers.** After an answer that took 8 seconds, that address gets at least 8 seconds of quiet.
+- **Night work.** A copy we already have is refreshed only during the catalog's night (midnight to 8 a.m.; US and
+  Canada count as Eastern). A library a visitor just asked for is copied right away, with every gap doubled by day.
+- **robots.txt Crawl-delay is honored** when it asks for more than our own gap, up to 180 seconds.
+- **A refusal ends it.** A 429, a 503 with Retry-After, or a 403 from a catalog that had been answering stops every
+  address on that server for 6 hours, doubling to 48 (longer if Retry-After says so). No retry, no other address,
+  no other user agent. The copies already made stay on the site.
+- **Trouble is not pushed through.** A server error or a timeout gets one retry 20 seconds later. Three failed requests
+  in a row rest that address for an hour, doubling to 48.
+- **It says who it is.** Every request carries `NomadLibrary/1.0 (+https://library.nomadovernormal.com)`.
+- Rests are saved (`polite.json` on the state branch) and published in `status.json` under `polite`, with the hosts
+  whose robots.txt asks for a longer gap or says `Disallow: /`.
+- Evergreen catalogs have their own, slower rules (1 search every 2 minutes) and are paused (`hold.json`).
+
+**Run a catalog and want us slower, at other hours, or gone?** Open an issue on
+[nomad-library](https://github.com/Chrisgpresents/nomad-library/issues) or set `Crawl-delay` for `NomadLibrary` in
+robots.txt. A 429 also works: the copier stops at the first one.
+
+Knobs (env): `LIB_GAP_SEC` 5, `SERVER_GAP_SEC` 2, `DAY_FACTOR` 2, `REFRESH_ANYTIME=1` (refresh by day too),
+`MAX_CRAWL_DELAY_SEC` 180, `REST_REFUSED_HOURS` 6, `REST_TROUBLE_HOURS` 1, `SERVER_PAR` 12. Tests: `node --test test/polite.mjs`.
+
 ## Other catalog systems (since 11.1.26)
 - `readers/<system>.mjs` (vega, polaris, enterprise, carl, spydus, encore, open, corvina, aspen, koha, and since 12.2.26
   sierra, evergreen, apollo, atriuum, bklyn) follow `readers/README.md`. A wanted entry whose id has a dot
-  (`vega.sdpl.na5.iiivega.com`) is copied by its reader through `ctx.fetch`, paced at READER_RATE (1/s) per library host,
+  (`vega.sdpl.na5.iiivega.com`) is copied by its reader through `ctx.fetch`, paced by `polite.mjs` (see "How the copier treats a library's catalog"),
   never through the BiblioCommons gateway. The wanted list carries the visitor's catalog link (4th field); it is kept in
   the state and in index.json for refreshes. Manual runs: `ONLY_URLS="id|url,..." node crawl.mjs --only id,...`.
 - Reader copies go first in each 15 minute slice and refresh every 2 days (READER_STALE_DAYS). The schedule runs every
@@ -78,8 +107,8 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   copied. `available_at` is not in the default search fields, so avail stays unknown unless a record happens to include it.
 
 ## Copier capacity and retries (12.2.26)
-- `READER_POOL: 24` with an 11 GB heap: 24 libraries are read side by side, one library per catalog host at a time, each
-  host asked at most once a second. Before this the copier read 6 at a time, finished about 2 libraries per 15 minutes
+- `READER_POOL: 40` (24 until 12.3.26) with an 11 GB heap: libraries read side by side, one library per catalog host at
+  a time. Since 12.3.26 the pace is the polite one below, no longer once a second per host. Before this the copier read 6 at a time, finished about 2 libraries per 15 minutes
   and 2 day refreshes took 4 to 8 days. First slice after: 19 libraries and 9,085 pages in 17.6 minutes.
 - Each 15 minute slice starts with `git pull`, so a reader fix or a new mirror is used without restarting the run.
 - `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A stuck

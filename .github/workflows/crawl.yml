@@ -25,9 +25,10 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: b2e213e3c7454d17fdfaf60ecde63e27
       COPIES_URL: https://nomad-library-copies.pages.dev
       WANT_KEY: ${{ secrets.WANT_KEY }}
-      # reader libraries copied side by side. Each library's own catalog is still asked at most once a second
-      # (READER_RATE, per host), so this only sets how many different libraries are read at the same time.
-      READER_POOL: 24
+      # reader libraries copied side by side. The pace is set in polite.mjs (one library address at most once every
+      # 5 s, one shared server once every 2 s, twice as slow by day), so this only sets how many different libraries
+      # are read at the same time. Most of a line's time is waiting.
+      READER_POOL: 40
       # 32 at once ran the default 4 GB heap out (12.2.26); the runner has 16 GB
       NODE_OPTIONS: --max-old-space-size=11000
     steps:

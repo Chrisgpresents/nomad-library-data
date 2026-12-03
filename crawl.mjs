@@ -13,6 +13,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import dns from "node:dns/promises";
 import net from "node:net";
+import { makePolite, quietAt, parentKey } from "./polite.mjs";
 
 const SITE = process.env.SITE_BASE || "https://library.nomadovernormal.com";
 const GW = process.env.GATEWAY_BASE || "https://gateway.bibliocommons.com/v2/libraries";
@@ -236,8 +237,13 @@ async function publicFetch(url, init = {}) {
 function cleanError(msg) {
   return String(msg || "failed").replace(/\s*\(\d+ bytes\):[\s\S]*$/, "").replace(/<[^>]*>?/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
 }
-const READER_RATE = +(process.env.READER_RATE || 1);   // requests per second to any one library's own catalog
-const hostSlots = new Map();
+// ---- every library's own catalog is asked through polite.mjs: one clock per shared server, slower by day, a rest
+// after any refusal (12.3.26). The rules and their numbers are at the top of that file.
+const polite = makePolite({
+  file: path.join(STATE, "polite.json"), log, stats,
+  fetch: (url, init = {}) => publicFetch(url, { ...init, headers: { "User-Agent": UA, ...(init.headers || {}) } }),
+  lookup: async host => net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).filter(a => a.family === 4).map(a => a.address).sort(),
+});
 // ---- Evergreen pacing (issue #74, 12.3.26) ---------------------------------------------------------------------
 // A system host (Galen Charlton) blocked us: 146 requests in one minute to one shared catalog reached through six
 // library addresses, each paced on its own. Now, per the host's asks:
@@ -296,30 +302,7 @@ function readerCtx(host, sys = "") {
       throw Object.assign(new Error(`HTTP ${r.status} from ${new URL(url).host}`), { permanent: true });
     },
   };
-  return {
-    log,
-    async fetch(url, init = {}) {
-      let delay = RETRY_BASE, last;
-      for (let i = 0; i < 4; i++) {
-        const now = Date.now(), at = Math.max(hostSlots.get(host) || 0, now);
-        hostSlots.set(host, at + 1000 / READER_RATE); if (at > now) await sleep(at - now);
-        stats.requests++;
-        try {
-          const r = await publicFetch(url, { ...init, headers: { "User-Agent": UA, ...(init.headers || {}) }, signal: AbortSignal.timeout(60e3) });
-          if (r.ok || (init.redirect === "manual" && r.status >= 300 && r.status < 400)) return r;   // Polaris follows its own redirects for the session cookie
-          last = new Error(`HTTP ${r.status} from ${new URL(url).host}`);
-          if (r.status !== 429 && r.status < 500) throw Object.assign(last, { permanent: true });
-          stats[r.status === 429 ? "http429" : "http5xx"]++;
-        } catch (e) {
-          if (e.permanent) throw e;
-          if (e.name === "TimeoutError" || e.name === "AbortError") stats.timeouts++;
-          last = e;
-        }
-        if (i < 3) { stats.retries++; await sleep(delay); delay = Math.min(delay * 3, 60e3); }
-      }
-      throw last;
-    },
-  };
+  return { log, fetch: (url, init = {}) => polite.request(host, url, init) };
 }
 function shapeReader(x) {
   const subj = String(x.subj || "").toLowerCase(), genres = [];
@@ -359,6 +342,8 @@ async function crawlReader(id, st) {
           for (const x of g.value) if (x?.id && x.title && !st.ids.has(String(x.id))) { st.ids.add(String(x.id)); st.rows.push(shapeReader({ ...x, f: x.f || t.f })); }
           done.add(batch[k]); stats.pages++;
         });
+        // the catalog asked us to stop (or is struggling): keep what we have and come back after its rest
+        if (got.some(g => g.status === "rejected" && g.reason?.resting)) { saveState(st); return { result: "resting" }; }
         if (Date.now() - lastSave > 60e3) { saveState(st); lastSave = Date.now(); }
       }
     }
@@ -676,8 +661,14 @@ for (const [slug, e] of Object.entries(index)) if (!names.has(slug)) { names.set
 for (const [bc, m] of Object.entries(MIRRORS)) if (index[bc] || names.has(bc)) { urls.set(m.reader, m.url); if (!names.has(m.reader)) { names.set(m.reader, index[bc]?.name || names.get(bc) || bc); asked.set(m.reader, asked.get(bc) || 1); } }
 let candidates = (ONLY ? ONLY.split(",") : [...names.keys()]).map(s => MIRRORS[s]?.reader || s).filter((s, i, a) => !MIRRORS[s] && a.indexOf(s) === i);
 const queue = [], waiting = [];
+const hostOf = id => id.slice(id.indexOf(".") + 1).split("_")[0];
+// A copy we already have is refreshed only during the catalog's night (REFRESH_ANYTIME=1 switches that off).
+// A library someone just asked for is copied right away, at the slower daytime pace.
+const NIGHT_ONLY = process.env.REFRESH_ANYTIME !== "1";
+let asleep = 0, restingLibs = 0;
 for (const slug of candidates) {
   if (isReader(slug) && HOLD[slug.split(".")[0]]) { log(`on hold, not copied: ${slug} (${HOLD[slug.split(".")[0]]})`); continue; }
+  if (isReader(slug) && !ONLY && !slug.startsWith("evergreen.") && polite.resting(hostOf(slug))) { restingLibs++; continue; }
   const st0 = readJson(path.join(STATE, slug + ".json"), null);
   const meta = status.libraries[slug] || {};
   const idx = index[slug];
@@ -692,6 +683,7 @@ for (const slug of candidates) {
     : !isReader(slug) && last < now - TOPUP_MS ? "topup"
     : full < now - stale ? "refresh" : null;
   if (!need) continue;
+  if (need === "refresh" && isReader(slug) && NIGHT_ONLY && !ONLY && !quietAt(hostOf(slug), now)) { asleep++; continue; }
   // A library that failed before its reader was fixed gets a clean start (retry.json: { "<system>": "<date of the fix>" }),
   // and a stuck one is tried once more every STUCK_RETRY_DAYS: catalogs move, come back and get repaired.
   const fixedAt = Date.parse(RETRY[slug.split(".")[0]] || "") || 0;
@@ -726,6 +718,7 @@ if (ROTATING) {
   log(`rotation: ${G.rot.refreshed} of ${Math.ceil(bcCopies.length / ROTATION_DAYS)} BiblioCommons copies topped today (${overdue} older than ${ROTATION_DAYS} days), ${G.rot.requests} of ${GW_DAY_MAX} gateway requests used, burst ${gwBurst()}`);
 }
 log(`${candidates.length} candidate libraries, ${queue.length} to work on (${queue.filter(q => q.need === "new").length} new, ${queue.filter(q => q.need === "topup").length} top-up, ${queue.filter(q => q.need === "refresh").length} refresh), ${waiting.length} waiting out a backoff, ${Object.keys(index).length} copied, budget ${(BUDGET_MS / 6e4).toFixed(0)} min, parallel ${PAR}`);
+if (asleep || restingLibs) log(`${asleep} refreshes wait for their catalog's night, ${restingLibs} libraries are on a resting server`);
 // a library newly added to mirrors.json is filled at once from the reader copy that already exists (dated as that copy)
 let mirroredNow = 0;
 if (!ONLY) for (const [bc, m] of Object.entries(MIRRORS)) {
@@ -768,7 +761,7 @@ async function workOn(q) {
     r = isReader(slug) ? await crawlReader(slug, st) : await crawlLibrary(slug, st);
     if (r.result === "done") r = await finishLibrary(slug, st, name, index);
     if (r.result === "done") for (const bc of mirrorOf.get(slug) || []) if (index[bc] || names.has(bc)) publishMirror(bc, st.rows);
-  } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : { result: "failed", error: e.message }; }
+  } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : { result: "failed", error: e.message }; }
   const secs = ((Date.now() - t) / 1e3).toFixed(0);
   if (r.result === "done") {
     doneCount++; fs.rmSync(path.join(STATE, slug + ".json"), { force: true });
@@ -780,6 +773,10 @@ async function workOn(q) {
     status.libraries[slug] = { ...meta, state: "in progress", name, pagesDone: have, pagesKnown: tot, formatsKnown: st.plan ? 3 : Object.keys(st.fmts).length };
     log(`paused ${slug}: ${have} pages saved, will resume next run`);
     paused = true; return "stop";
+  } else if (r.result === "resting") {
+    // not a failure of ours to count: the saved pages wait until the server's rest is over
+    status.libraries[slug] = { ...meta, state: "resting, the catalog asked us to slow down", name };
+    log(`resting ${slug}: its catalog server is being left alone for now; progress saved`);
   } else if (r.result === "blocked") {
     blocked = true; failed++; status.gateway.pauseUntil = Date.now() + GATEWAY_PAUSE_MS;
     status.libraries[slug] = { ...meta, state: "in progress, run blocked by the library gateway", name, error: cleanError(r.error), blockedAt: new Date().toISOString() };
@@ -805,15 +802,17 @@ async function bcLine() {
 }
 // One library per catalog host at a time: branches of a consortium share one server, and several copies side by side
 // (even paced at one request a second in total) made CCS answer HTTP 500 on 12.2.26.
-const hostOf = id => id.slice(id.indexOf(".") + 1).split("_")[0], busyHosts = new Set();
+// Libraries on one shared server (same parent domain) share its clock, so more of them side by side than fill that
+// clock would only hold lines that other servers could use (3 at the usual pace, more where robots.txt asks for long gaps).
+const busyHosts = new Set(), busyServers = new Map(), SERVER_PAR = Math.max(1, +(process.env.SERVER_PAR || 12));
 async function readerLine() {
   while (rdQueue.length) {
     if (Date.now() > DEADLINE) { paused = true; return; }
-    const i = rdQueue.findIndex(q => !busyHosts.has(hostOf(q.slug)));
-    if (i < 0) { await sleep(2000); continue; }   // every waiting library's host is being read by another line
-    const q = rdQueue.splice(i, 1)[0], h = hostOf(q.slug);
-    busyHosts.add(h);
-    let r; try { r = await workOn(q); } finally { busyHosts.delete(h); }
+    const i = rdQueue.findIndex(q => !busyHosts.has(hostOf(q.slug)) && (busyServers.get(parentKey(hostOf(q.slug))) || 0) < Math.min(SERVER_PAR, polite.sideBySide(hostOf(q.slug))));
+    if (i < 0) { await sleep(2000); continue; }   // every waiting library's host or server is being read by other lines
+    const q = rdQueue.splice(i, 1)[0], h = hostOf(q.slug), sv = parentKey(h);
+    busyHosts.add(h); busyServers.set(sv, (busyServers.get(sv) || 0) + 1);
+    let r; try { r = await workOn(q); } finally { busyHosts.delete(h); busyServers.set(sv, busyServers.get(sv) - 1); }
     if (r === "stop") return;
   }
 }
@@ -843,6 +842,7 @@ function writeStatus(failedCount) {
   if (DRY) return;
   const secs = (Date.now() - T0) / 1e3;
   status.updated = new Date().toISOString();
+  status.polite = { ...polite.summary(), nightOnlyRefresh: NIGHT_ONLY };
   status.lastRun = { pages: stats.pages, requests: stats.requests, http403: stats.http403, rate: RATE, seconds: Math.round(secs), pagesPerSecond: secs > 5 ? +(stats.pages / secs).toFixed(2) : null, retries: stats.retries, http429: stats.http429, http5xx: stats.http5xx, timeouts: stats.timeouts, parallel: PAR, failed: failedCount };
   writeAtomic(statusPath, JSON.stringify(status));
   writeAtomic(idxPath, JSON.stringify(index));

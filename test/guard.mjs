@@ -1,7 +1,7 @@
 // The public-address guard in crawl.mjs: visitor-supplied catalog links must never reach private or metadata addresses.
 import fs from "node:fs"; import dns from "node:dns/promises"; import net from "node:net"; import http from "node:http";
 const src = fs.readFileSync(new URL("../crawl.mjs", import.meta.url), "utf8");
-const block = src.slice(src.indexOf("function privateIp("), src.indexOf("const READER_RATE ="));
+const block = src.slice(src.indexOf("function privateIp("), src.indexOf("// ---- every library's own catalog is asked through polite.mjs"));
 const { assertPublic, publicFetch, cleanError } = new Function("dns", "net", "fetch", block + "; return { assertPublic, publicFetch, cleanError };")(dns, net, fetch);
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? "  pass: " : "  FAIL: ") + m); };
 const refused = async (u) => { try { await assertPublic(u); return false; } catch (e) { return /refused/.test(e.message); } };

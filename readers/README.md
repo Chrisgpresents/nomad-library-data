@@ -43,7 +43,8 @@ A row:
 ```
 
 Rules
-- Ask the catalog politely: at most 1 request per second while probing, never parallel bursts. These are libraries.
+- Ask the catalog politely: at most 1 request every 5 seconds while probing, never parallel bursts, and stop at the first 429 or 403. These are libraries. In the copier, `ctx.fetch` does this for you (`polite.mjs`).
+- Fewer requests beat faster requests: ask for the biggest page the catalog offers and only the fields a row needs.
 - No keys, no logins, no headless browsers. Plain HTTPS GET/POST a visitor's browser would also make.
 - Prefer JSON/RSS/XML endpoints over HTML. Use the largest page size the system really honours (measure it).
 - Find the format filter (DVD / Blu-ray / games). Codes can differ per library: discover them in plan() if needed.

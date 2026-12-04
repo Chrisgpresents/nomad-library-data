@@ -4,9 +4,10 @@
 //  - addresses that share a server share a clock: the same parent domain (xyz.na5.iiivega.com and abc.na5.iiivega.com)
 //    or the same IP address together get at most one request every SERVER_GAP_SEC (2 s);
 //  - outside the catalog's night (midnight to 8 a.m. local; US and Canada: midnight to 8 a.m. Eastern) every gap doubles;
-//  - robots.txt Crawl-delay is honored when it asks for more, up to 180 s (read once a week per host). Disallow lines are
-//    not enforced here: which catalogs are read at all is decided when a reader is added. Hosts whose robots.txt says
-//    Disallow: / to us are listed in status.json (polite.robotsDisallowAll);
+//  - robots.txt is read once a week per host. Crawl-delay is honored when it asks for more, up to 180 s. Rules in a
+//    group that names NomadLibrary are obeyed: that is a person telling us no. Disallow lines for "*" are a vendor's
+//    default for every bot and are only listed in status.json (Chris, 12.3.26: default no's don't stop us, a person's
+//    no does, and so does any sign that we are a load on a catalog);
 //  - a refusal (429, 503 with Retry-After, or a 403 after the catalog had been answering) stops every address on that
 //    server for 6 h, doubling to 48 h, or longer if Retry-After says so. No retry;
 //  - a server error or timeout gets one retry 20 s later; 3 failed requests in a row rest that address 1 h, doubling to 48 h;
@@ -43,14 +44,27 @@ export function parseRobots(text, agent = "nomadlibrary") {
     const line = raw.replace(/#.*$/, "").trim(), i = line.indexOf(":");
     if (i < 1) continue;
     const k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
-    if (k === "user-agent") { if (!inAgents) { cur = { agents: [], delay: 0, all: false }; groups.push(cur); } cur.agents.push(v.toLowerCase()); inAgents = true; continue; }
+    if (k === "user-agent") { if (!inAgents) { cur = { agents: [], delay: 0, all: false, rules: [] }; groups.push(cur); } cur.agents.push(v.toLowerCase()); inAgents = true; continue; }
     inAgents = false;
     if (!cur) continue;
     if (k === "crawl-delay" && +v > 0) cur.delay = +v;
     if (k === "disallow" && v === "/") cur.all = true;
+    if ((k === "disallow" || k === "allow") && v) cur.rules.push([k === "allow" ? 1 : 0, v.slice(0, 200)]);
   }
-  const g = groups.find(g => g.agents.some(a => a !== "*" && agent.includes(a))) || groups.find(g => g.agents.includes("*"));
-  return g ? { delay: g.delay, all: g.all } : { delay: 0, all: false };
+  // A group that names NomadLibrary is somebody talking to us: its rules are obeyed (mine). A "*" group is the
+  // vendor's default for every bot: its Crawl-delay is honored, its Disallow lines are only noted (all).
+  const own = groups.find(g => g.agents.some(a => a !== "*" && a.length > 3 && agent.includes(a)));
+  const g = own || groups.find(g => g.agents.includes("*"));
+  return g ? { delay: g.delay, all: g.all, ...(own ? { mine: own.rules.slice(0, 100) } : {}) } : { delay: 0, all: false };
+}
+// may we read this path, by the rules addressed to us? longest matching rule wins, Allow wins a tie
+export function allowedBy(mine, pathAndQuery) {
+  let best = -1, ok = true;
+  for (const [allow, pat] of mine || []) {
+    const re = new RegExp("^" + pat.replace(/\$$/, "").replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + (pat.endsWith("$") ? "$" : ""));
+    if (re.test(pathAndQuery) && (pat.length > best || (pat.length === best && allow))) { best = pat.length; ok = !!allow; }
+  }
+  return ok;
 }
 
 function retryAfterMs(r, now) {
@@ -129,6 +143,8 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
   async function request(host, url, init = {}) {
     const ks = await keys(host);
     await robots(host, new URL(url).origin, ks);
+    const u = new URL(url), mine = load().robots[host]?.mine;
+    if (mine && !allowedBy(mine, u.pathname + u.search)) throw Object.assign(new Error(`${host} asks NomadLibrary in its robots.txt not to read this`), { permanent: true, declined: true });
     for (let attempt = 0; ; attempt++) {
       await turn(host, ks, attempt ? RETRY_WAIT : 0);
       bump("requests");
@@ -161,14 +177,17 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
     for (const [k, s] of Object.entries(load().servers)) if (s.hold > t && (k === "h:" + host || k === "d:" + parentKey(host) || s.hosts?.includes(host))) until = Math.max(until, s.hold);
     return until;
   }
+  // a catalog whose robots.txt tells NomadLibrary by name to stay out (read within the last week)
+  const declined = (host, t = now()) => { const c = load().robots[host]; return !!(c?.mine && t - c.at < 7 * 864e5 && !allowedBy(c.mine, "/")); };
   function summary(t = now()) {
     const seen = new Map();
     for (const [k, s] of Object.entries(load().servers)) if (s.hold > t && !k.startsWith("i:")) seen.set(k.slice(2), { server: k.slice(2), until: new Date(s.hold).toISOString(), why: s.why, rests: s.strikes });
     const rb = Object.entries(S.robots);
     return { libGapSec: LIB / 1e3, serverGapSec: SRV / 1e3, dayFactor: DAY, resting: [...seen.values()],
-      crawlDelay: Object.fromEntries(rb.filter(([, v]) => v.delay > LIB / 1e3).map(([h, v]) => [h, v.delay])), robotsDisallowAll: rb.filter(([, v]) => v.all).map(([h]) => h) };
+      crawlDelay: Object.fromEntries(rb.filter(([, v]) => v.delay > LIB / 1e3).map(([h, v]) => [h, v.delay])), robotsDisallowAll: rb.filter(([, v]) => v.all && !v.mine).map(([h]) => h),
+      askedUsToStop: rb.filter(([, v]) => v.mine && !allowedBy(v.mine, "/")).map(([h]) => h) };
   }
   // how many libraries of one shared server are worth reading side by side: enough to fill its clock, never more
   const sideBySide = host => Math.max(1, Math.ceil(Math.max(LIB, Math.min(load().robots[host]?.delay || 0, MAX_DELAY) * 1e3) / SRV));
-  return { request, resting, summary, keys, sideBySide };
+  return { request, resting, summary, keys, sideBySide, declined };
 }

@@ -5,7 +5,7 @@ import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { makePolite, parentKey, quietAt, parseRobots } from "../polite.mjs";
+import { makePolite, parentKey, quietAt, parseRobots, allowedBy } from "../polite.mjs";
 
 const NIGHT = Date.parse("2026-12-04T08:00:00Z");   // 3 a.m. Eastern
 const DAY = Date.parse("2026-12-04T18:00:00Z");     // 1 p.m. Eastern
@@ -134,7 +134,7 @@ test("robots.txt Crawl-delay is honored and read once", async () => {
 });
 
 test("parseRobots: our own group wins, Disallow: / is noticed", () => {
-  assert.deepEqual(parseRobots("User-agent: *\nCrawl-delay: 30\n\nUser-agent: NomadLibrary\nCrawl-delay: 8\n"), { delay: 8, all: false });
+  assert.deepEqual(parseRobots("User-agent: *\nCrawl-delay: 30\n\nUser-agent: NomadLibrary\nCrawl-delay: 8\n"), { delay: 8, all: false, mine: [] });
   assert.deepEqual(parseRobots("User-agent: GPTBot\nUser-agent: CCBot\nDisallow: /\n\nUser-agent: *\nDisallow: /cgi-bin/\n"), { delay: 0, all: false });
   assert.deepEqual(parseRobots("# hi\nUser-agent: *\nDisallow: /\n"), { delay: 0, all: true });
   assert.deepEqual(parseRobots("<html>not robots</html>"), { delay: 0, all: false });
@@ -156,4 +156,31 @@ test("quietAt: night is midnight to 8 a.m. at the catalog", () => {
   assert.equal(quietAt("a.lib.org", Date.parse("2026-12-04T13:30:00Z")), false);   // 8:30 a.m. Eastern
   assert.equal(quietAt("bayside.spydus.com", Date.parse("2026-12-04T15:00:00Z")), true);    // 2 a.m. in Sydney
   assert.equal(quietAt("x.gov.uk", Date.parse("2026-12-04T15:00:00Z")), false);
+});
+
+test("a robots.txt that names NomadLibrary is a person's no: obeyed, with no request made", async () => {
+  const w = world({ robots: () => res(200, "User-agent: *\nDisallow: /\n\nUser-agent: NomadLibrary\nDisallow: /\n", { "content-type": "text/plain" }) });
+  await assert.rejects(w.get("no.lib.org"), e => e.declined && e.permanent);
+  assert.equal(w.calls.length, 0);
+  assert.equal(w.p.declined("no.lib.org"), true);
+  assert.deepEqual(w.p.summary().askedUsToStop, ["no.lib.org"]);
+  w.t += 8 * 864e5;
+  assert.equal(w.p.declined("no.lib.org"), false, "after a week the file is read again, so they can let us back in");
+});
+
+test("a vendor's default Disallow for every bot is noted, not obeyed", async () => {
+  const w = world({ robots: () => res(200, "User-agent: *\nDisallow: /\nCrawl-delay: 9\n", { "content-type": "text/plain" }) });
+  await w.get("vendor.lib.org", "/search?q=1"); await w.get("vendor.lib.org", "/search?q=2");
+  assert.deepEqual(gaps(w.calls), [9000]);
+  assert.equal(w.p.declined("vendor.lib.org"), false);
+  assert.deepEqual(w.p.summary().robotsDisallowAll, ["vendor.lib.org"]);
+});
+
+test("rules addressed to us can close one part of a catalog", async () => {
+  const mine = parseRobots("User-agent: NomadLibrary\nDisallow: /staff/\nDisallow: /*?sort=\nAllow: /staff/public\n").mine;
+  assert.equal(allowedBy(mine, "/search?q=dvd"), true);
+  assert.equal(allowedBy(mine, "/staff/x"), false);
+  assert.equal(allowedBy(mine, "/staff/public/x"), true);
+  assert.equal(allowedBy(mine, "/search?sort=new"), false);
+  assert.equal(allowedBy(undefined, "/anything"), true);
 });

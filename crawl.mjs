@@ -19,7 +19,7 @@ const SITE = process.env.SITE_BASE || "https://library.nomadovernormal.com";
 const GW = process.env.GATEWAY_BASE || "https://gateway.bibliocommons.com/v2/libraries";
 // Say who we are. Since about 11.3.26 the gateway answers 403 to a Chrome user agent that lacks the rest of a real
 // browser's headers (runs were blocked after ~40 requests); an honest program name passed 60 of 60 at ~1/s (11.21.26).
-const UA = "NomadLibrary/1.0 (+https://library.nomadovernormal.com)";
+const UA = "NomadLibrary/1.0 (+https://library.nomadovernormal.com/for-libraries)";
 const FMTS = [["BLURAY", "b"], ["DVD", "d"], ["VIDEO_GAME", "g"]];
 const PAR = +(process.env.PARALLEL || 4);
 const STALE_MS = +(process.env.STALE_DAYS || 21) * 864e5;            // full BiblioCommons copy (shelf status, removed titles)
@@ -669,6 +669,8 @@ let asleep = 0, restingLibs = 0;
 for (const slug of candidates) {
   if (isReader(slug) && HOLD[slug.split(".")[0]]) { log(`on hold, not copied: ${slug} (${HOLD[slug.split(".")[0]]})`); continue; }
   if (isReader(slug) && !ONLY && !slug.startsWith("evergreen.") && polite.resting(hostOf(slug))) { restingLibs++; continue; }
+  // its robots.txt names NomadLibrary and says stay out: not asked again until that file is a week old
+  if (isReader(slug) && polite.declined(hostOf(slug))) { status.libraries[slug] = { ...(status.libraries[slug] || {}), state: "the library asked us not to copy it", name: names.get(slug) || slug }; continue; }
   const st0 = readJson(path.join(STATE, slug + ".json"), null);
   const meta = status.libraries[slug] || {};
   const idx = index[slug];
@@ -761,7 +763,7 @@ async function workOn(q) {
     r = isReader(slug) ? await crawlReader(slug, st) : await crawlLibrary(slug, st);
     if (r.result === "done") r = await finishLibrary(slug, st, name, index);
     if (r.result === "done") for (const bc of mirrorOf.get(slug) || []) if (index[bc] || names.has(bc)) publishMirror(bc, st.rows);
-  } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : { result: "failed", error: e.message }; }
+  } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : e.declined ? { result: "declined" } : { result: "failed", error: e.message }; }
   const secs = ((Date.now() - t) / 1e3).toFixed(0);
   if (r.result === "done") {
     doneCount++; fs.rmSync(path.join(STATE, slug + ".json"), { force: true });
@@ -773,6 +775,10 @@ async function workOn(q) {
     status.libraries[slug] = { ...meta, state: "in progress", name, pagesDone: have, pagesKnown: tot, formatsKnown: st.plan ? 3 : Object.keys(st.fmts).length };
     log(`paused ${slug}: ${have} pages saved, will resume next run`);
     paused = true; return "stop";
+  } else if (r.result === "declined") {
+    fs.rmSync(path.join(STATE, slug + ".json"), { force: true });
+    status.libraries[slug] = { state: "the library asked us not to copy it", name };
+    log(`::warning::${slug}: its robots.txt asks NomadLibrary to stay out; not copied (the copy already on the site, if any, is untouched)`);
   } else if (r.result === "resting") {
     // not a failure of ours to count: the saved pages wait until the server's rest is over
     status.libraries[slug] = { ...meta, state: "resting, the catalog asked us to slow down", name };

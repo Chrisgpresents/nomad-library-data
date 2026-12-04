@@ -67,19 +67,23 @@ catalog goes through `polite.mjs`:
 - **Night work.** A copy we already have is refreshed only during the catalog's night (midnight to 8 a.m.; US and
   Canada count as Eastern). A library a visitor just asked for is copied right away, with every gap doubled by day.
 - **robots.txt Crawl-delay is honored** when it asks for more than our own gap, up to 180 seconds.
+- **A no addressed to us is obeyed.** Rules in a robots.txt group that names `NomadLibrary` are followed, and
+  `Disallow: /` there stops the copier for that catalog. A `Disallow` for `*` is a vendor's default for every bot: it is
+  listed in `status.json`, not obeyed. A person's no, or any sign that we are a load on a catalog, always wins.
 - **A refusal ends it.** A 429, a 503 with Retry-After, or a 403 from a catalog that had been answering stops every
   address on that server for 6 hours, doubling to 48 (longer if Retry-After says so). No retry, no other address,
   no other user agent. The copies already made stay on the site.
 - **Trouble is not pushed through.** A server error or a timeout gets one retry 20 seconds later. Three failed requests
   in a row rest that address for an hour, doubling to 48.
-- **It says who it is.** Every request carries `NomadLibrary/1.0 (+https://library.nomadovernormal.com)`.
+- **It says who it is.** Every request carries `NomadLibrary/1.0 (+https://library.nomadovernormal.com/for-libraries)`, a page for
+  library staff.
 - Rests are saved (`polite.json` on the state branch) and published in `status.json` under `polite`, with the hosts
   whose robots.txt asks for a longer gap or says `Disallow: /`.
 - Evergreen catalogs have their own, slower rules (1 search every 2 minutes) and are paused (`hold.json`).
 
 **Run a catalog and want us slower, at other hours, or gone?** Open an issue on
-[nomad-library](https://github.com/Chrisgpresents/nomad-library/issues) or set `Crawl-delay` for `NomadLibrary` in
-robots.txt. A 429 also works: the copier stops at the first one.
+[nomad-library](https://github.com/Chrisgpresents/nomad-library/issues) or set `Crawl-delay` or `Disallow` for
+`NomadLibrary` in robots.txt. A 429 also works: the copier stops at the first one.
 
 Knobs (env): `LIB_GAP_SEC` 5, `SERVER_GAP_SEC` 2, `DAY_FACTOR` 2, `REFRESH_ANYTIME=1` (refresh by day too),
 `MAX_CRAWL_DELAY_SEC` 180, `REST_REFUSED_HOURS` 6, `REST_TROUBLE_HOURS` 1, `SERVER_PAR` 12. Tests: `node --test test/polite.mjs`.

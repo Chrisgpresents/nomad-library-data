@@ -543,11 +543,27 @@ function validate(rows, st, prev) {
   return problems;
 }
 
+// Arena loads jackets in a temporary Wicket session. Reuse the nationwide shelf's covers by IMDb id.
+let shelfCovers;
+async function attachShelfCovers(rows) {
+  if (!rows.some(r => !r[5] && r[13])) return;
+  shelfCovers ||= (async () => {
+    try {
+      const r = await fetch(`${SITE}/shelf.json`, { signal: AbortSignal.timeout(15e3) });
+      if (r.ok) return new Map((await r.json()).rows.filter(x => x[13] && /^https:\/\//.test(x[5])).map(x => [x[13], x[5]]));
+    } catch {}
+    return new Map();
+  })();
+  const covers = await shelfCovers;
+  for (const r of rows) if (!r[5] && r[13]) r[5] = covers.get(r[13]) || "";
+}
+
 async function finishLibrary(slug, st, name, index) {
   const rows = st.rows;
   const films = rows.filter(r => r[3] !== "g").length;
   const degraded = await attachRatings(rows);
   await attachGenres(rows, isReader(slug));
+  if (st.sys === "axiell") await attachShelfCovers(rows);
   const problems = validate(rows, st, index[slug]);
   if (films >= 500) {
     const rated = rows.filter(r => r[3] !== "g" && r[11]).length;

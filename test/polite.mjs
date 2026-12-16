@@ -124,6 +124,22 @@ test("a 404 is not trouble", async () => {
   assert.equal(w.calls.length, 5);
 });
 
+test("a refusal also stops a second page already waiting for its turn", async () => {
+  const w = world({ answer: () => res(429) });
+  const got = await Promise.allSettled([w.get("arena.lib.org"), w.get("arena.lib.org")]);
+  assert.ok(got.every(r => r.reason?.resting));
+  assert.equal(w.calls.length, 1);
+});
+
+test("a long Crawl-delay applies after robots.txt and across copier slices", async () => {
+  const w = world({ robots: () => res(200, "User-agent: *\nCrawl-delay: 60\n", { "content-type": "text/plain" }) });
+  await w.get("arena.lib.org");
+  assert.ok(w.calls[0].at - NIGHT >= 60000);
+  const resumed = world({ file: w.file, start: w.t + 2000 });
+  await resumed.get("arena.lib.org");
+  assert.ok(resumed.calls[0].at - w.calls[0].at >= 60000);
+});
+
 test("robots.txt Crawl-delay is honored and read once", async () => {
   let reads = 0;
   const w = world({ robots: () => { reads++; return res(200, "User-agent: *\nCrawl-delay: 12\nDisallow: /staff/\n", { "content-type": "text/plain" }); } });

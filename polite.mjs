@@ -102,13 +102,19 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
       for (const k of ks) { const s = load().servers[k]; if (s && s.hold > t) throw restingError(s); }
       const f = quietAt(host, t) ? 1 : DAY;
       let at = t + wait;
+      // A long Crawl-delay (60 s at Bedford) can span the end of one copier slice and the start of the next.
+      const rules = load().robots[host];
+      if (rules?.delay) at = Math.max(at, (rules.asked || rules.at) + Math.min(rules.delay, MAX_DELAY) * 1e3);
       for (const k of ks) at = Math.max(at, next.get(k) || 0);
+      if (rules?.delay) { rules.asked = at; save(); }
       for (const k of ks) next.set(k, at + gap(k, host, f));
       return at;
     });
     booking = mine.catch(() => {});
     const at = await mine;
     if (at > now()) await sleep(at - now());
+    // A parallel page may have received a refusal while this one was waiting for its turn.
+    for (const k of ks) { const s = load().servers[k]; if (s && s.hold > now()) throw restingError(s); }
   }
   function rest(ks, host, why, base, least = 0) {
     const t = now(), n = Math.max(0, ...ks.map(k => load().servers[k]?.strikes || 0)) + 1;

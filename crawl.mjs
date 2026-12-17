@@ -73,7 +73,7 @@ const norm = t => String(t || "").toLowerCase().trim().replace(/\s*[:(\[].*$/, "
   .replace(/[^a-z0-9 ]+/g, " ").replace(ART, "").replace(/\s+/g, " ").trim();
 const normFull = t => String(t || "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/&/g, " and ")
   .replace(/[^a-z0-9 ]+/g, " ").replace(ART, "").replace(/\s+/g, " ").trim();
-const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
+const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|staffel\s+\d|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
 
 function pick(c, disc, tv) {
   if (!c?.length) return null;
@@ -307,7 +307,7 @@ function readerCtx(host, sys = "") {
 function shapeReader(x) {
   const subj = String(x.subj || "").toLowerCase(), genres = [];
   for (const [needle, g] of GENRES) if (subj.includes(needle) && !genres.includes(g)) genres.push(g);
-  const tv = /television|season \d|complete (series|season)|\bseason\b/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
+  const tv = /television|season \d|complete (series|season)|\bseason\b|\bstaffel\s+\d/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
   let plat = "";
   if (x.f === "g") { const hay = [x.title, x.sub, x.plat].join(" "); for (const [re, p] of PLATFORMS) if (re.test(hay)) { plat = p; break; } }
   return [String(x.id), String(x.title || "").trim(), String(x.sub || "").trim(), x.f, +x.disc || 0, /^https?:\/\//.test(String(x.cover || "")) && !/no_image/i.test(x.cover) ? String(x.cover) : "",
@@ -336,12 +336,15 @@ async function crawlReader(id, st) {
       for (let i = 0; i < todo.length; i += P) {
         if (Date.now() > DEADLINE) { saveState(st); return { result: "paused" }; }
         const batch = todo.slice(i, i + P);
+        const before = st.rows.length;
         const got = await Promise.allSettled(batch.map(n => R.page(lib, t, n, ctx)));
         got.forEach((g, k) => {
           if (g.status !== "fulfilled") { log(`  ${id} ${t.key} page ${batch[k]}: ${g.reason?.message}`); return; }
           for (const x of g.value) if (x?.id && x.title && !st.ids.has(String(x.id))) { st.ids.add(String(x.id)); st.rows.push(shapeReader({ ...x, f: x.f || t.f })); }
           done.add(batch[k]); stats.pages++;
         });
+        // Arena copies can span days. Use the site's existing [time, row count] batches for "as of".
+        if (st.sys === "axiell" && st.rows.length > before) (st.adds ||= []).push([Date.now(), st.rows.length - before]);
         // the catalog asked us to stop (or is struggling): keep what we have and come back after its rest
         if (got.some(g => g.status === "rejected" && g.reason?.resting)) { saveState(st); return { result: "resting" }; }
         if (Date.now() - lastSave > 60e3) { saveState(st); lastSave = Date.now(); }
@@ -543,11 +546,27 @@ function validate(rows, st, prev) {
   return problems;
 }
 
+// Arena loads jackets in a temporary Wicket session. Reuse the nationwide shelf's covers by IMDb id.
+let shelfCovers;
+async function attachShelfCovers(rows) {
+  if (!rows.some(r => !r[5] && r[13])) return;
+  shelfCovers ||= (async () => {
+    try {
+      const r = await fetch(`${SITE}/shelf.json`, { signal: AbortSignal.timeout(15e3) });
+      if (r.ok) return new Map((await r.json()).rows.filter(x => x[13] && /^https:\/\//.test(x[5])).map(x => [x[13], x[5]]));
+    } catch {}
+    return new Map();
+  })();
+  const covers = await shelfCovers;
+  for (const r of rows) if (!r[5] && r[13]) r[5] = covers.get(r[13]) || "";
+}
+
 async function finishLibrary(slug, st, name, index) {
   const rows = st.rows;
   const films = rows.filter(r => r[3] !== "g").length;
   const degraded = await attachRatings(rows);
   await attachGenres(rows, isReader(slug));
+  if (st.sys === "axiell") await attachShelfCovers(rows);
   const problems = validate(rows, st, index[slug]);
   if (films >= 500) {
     const rated = rows.filter(r => r[3] !== "g" && r[11]).length;
@@ -559,7 +578,8 @@ async function finishLibrary(slug, st, name, index) {
   // na: this catalog reports no shelf status at all (e.g. older LS2 PAC), so the page must not call everything checked out
   const na = st.rec && rows.length > 50 && !rows.some(r => r[6]);
   const extra = st.rec ? `,"rec":${JSON.stringify(st.rec)},"sys":${JSON.stringify(st.sys || "")}${na ? ',"na":1' : ""}` : "";
-  const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
+  const dates = st.adds ? `,"full":${st.startedAt},"adds":${JSON.stringify(st.adds)}` : "";
+  const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra}${dates},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (!DRY) {
     writeAtomic(path.join(OUT, "snap", slug + ".json.gz"), gz);

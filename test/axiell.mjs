@@ -13,10 +13,10 @@ const row = (id, title = "Knives out", status = "arena-available", image = "/ind
   <div class="arena-record-media"><span class="arena-value">DVD</span></div>
   ${status ? `<div class="arena-record-availability"><span class="${status}"></span></div>` : '<div class="arena-record-right"><img alt="Loading..."></div>'}</div>`;
 const list = (n, rows) => `<!--Sort according to--> <span style="display:none">${n}</span>` + rows.join("");
-const detail = (id, n) => `<span class="arena-record-id">${id}</span><div class="arena-summaryLoans">
-  <div class="arena-availsummary-loans"><span class="arena-field">Available:</span> <span class="arena-value">${n}</span></div>
+const detail = (id, n, label = "Available", holds = 2) => `<span class="arena-record-id">${id}</span><div class="arena-summaryLoans">
+  <div class="arena-availsummary-loans"><span class="arena-field">${label}:</span> <span class="arena-value">${n}</span></div>
   <div class="arena-availsummary-available">Loans this year: 9</div>
-  <div class="arena-availsummary-reservations"><span class="arena-value">2</span></div></div>`;
+  <div class="arena-availsummary-reservations"><span class="arena-value">${holds}</span></div></div>`;
 const fixture = fn => ({ fetch: async url => new Response(fn(new URL(url))) });
 const key = "p_r_p_arena_urn:arena_";
 
@@ -24,6 +24,9 @@ test("links use the portal root and a stable public record id", () => {
   assert.equal(lib.id, "axiell.beds-arena.culturalservices.net");
   assert.deepEqual(libFromUrl(base + "/results;jsessionid=old?p_auth=old"), lib);
   assert.equal(libFromUrl("file:///tmp/page"), null);
+  assert.equal(libFromUrl("https://user:pass@catalog.example.org/"), null);
+  assert.equal(libFromUrl("https://localhost/"), null);
+  assert.deepEqual(libFromUrl("http://stadtbibliothek.freiburg.de/suche"), libFromUrl("https://www.stadtbibliothek.freiburg.de/"));
   assert.equal(libFromUrl("https://lib.example.org/opac/web/town/search").id, "axiell.lib.example.org_opac-web-town");
   const u = new URL(recordTemplate(lib).replace("{id}", "BX00118847"));
   assert.equal(u.origin + u.pathname, base + "/results");
@@ -64,34 +67,97 @@ test("lazy status is read from the matching public record, and survives a restar
   assert.doesNotMatch(JSON.stringify(t), /back_url|indicator/);
 });
 
-test("a large search splits into bounded ranges, without missing or repeating ids across slices", async () => {
-  const ids = Array.from({ length: 727 }, (_, i) => "BX" + String((i * 97) % 727).padStart(8, "0"));
-  let calls = 0;
-  const ctx = fixture(u => {
-    const q = u.searchParams.get(key + "search_query");
-    assert.ok(u.href.length < 1500); calls++;
-    const [, lo, hi] = q.match(/\[(\S+) TO (\S+)\]/) || ["", "*", "*"];
-    const skip = new Set((q.split(" NOT ")[1] || "").match(/BX\d+/g));
-    const left = ids.filter(id => !skip.has(id) && (lo === "*" || id >= lo) && (hi === "*" || id <= hi));
-    return list(left.length, left.slice(0, 20).map(id => row(id)));
+// The German portals report the actual count in a message and a hidden zero beside the sort control.
+for (const [name, url, count, label, message] of [
+  ["Bedfordshire", base + "/search", 727, "Available", ""],
+  ["Hagen", "https://hagen.arena.axiell.de/suche", 2046, "Verfügbar", "Ihre Suche"],
+  ["Freiburg", "https://www.stadtbibliothek.freiburg.de/suche", 5464, "Ausleihbar", 'Ihre Suche nach "*"'],
+]) {
+  const site = libFromUrl(url), origin = new URL(url).origin;
+  const results = (n, rows) => message ?
+    `<span class="feedbackPanelINFO">${message} hat ${n} Treffer ergeben.</span>` + list(0, rows) : list(n, rows);
+  const ids = Array.from({ length: count }, (_, i) => {
+    const num = String(i * 97 % count).padStart(8, "0");
+    return message ? num + "-abcd-4abc-8def-000000000000" : "BX" + num;
   });
-  let [t] = await plan(lib, ctx);
-  const got = [];
-  for (let n = 1; n <= t.pages; n += 2) {
-    const batch = [n, n + 1].filter(i => i <= t.pages);
-    got.push(...(await Promise.all(batch.reverse().map(i => page(lib, t, i, ctx)))).flat().map(r => r.id));
-    t = JSON.parse(JSON.stringify(t));
+
+  test(name + ": public DVD search, availability, reservations and stable covers", async () => {
+    assert.deepEqual(libFromUrl(origin), site);
+    assert.deepEqual(libFromUrl(site.base + "/results;jsessionid=old?p_auth=old"), site);
+    const cover = "/o/arena-portlet/portletResources?resource=resourceCover&portalSiteId=1&recordId=" + ids[0] + "&agencyName=test&width=0&height=0";
+    const ctx = fixture(u => {
+      const id = u.searchParams.get(key + "search_item_id");
+      if (id) {
+        assert.equal(u.origin + u.pathname, site.base + "/results");
+        return detail(id, id === ids[0] ? 2 : 0, label, id === ids[1] ? 1 : 0);
+      }
+      assert.equal(u.origin + u.pathname, url);
+      assert.equal(u.searchParams.get(key + "facet_queries"), "mediaClass_facet=dvd");
+      return results(3, [
+        row(ids[0], "Stolz &amp; Eigensinn", "", cover.replaceAll("&", "&amp;")),
+        row(ids[1], "Die Odyssee", "", cover),   // wrong record
+        row(ids[2], "Knives out", "", cover.replace(ids[0], ids[2]) + "&p_auth=old"),
+      ]);
+    });
+    const [t] = await plan(site, ctx);
+    const rows = await page(site, t, 1, ctx);
+    assert.equal(rows[0].title, "Stolz & Eigensinn");
+    assert.deepEqual(rows.map(r => [r.avail, r.holds, r.cover]), [[1, 0, origin + cover], [0, 1, ""], [0, 0, ""]]);
+    assert.doesNotMatch(JSON.stringify(t), /p_auth|jsessionid|back_url/);
+  });
+
+  test(name + ": copy " + count + " DVDs, resuming between out-of-order batches without gaps", async () => {
+    let searches = 0, details = 0;
+    const ctx = fixture(u => {
+      const item = u.searchParams.get(key + "search_item_id");
+      if (item) { details++; return detail(item, 1, label, 0); }
+      const q = u.searchParams.get(key + "search_query");
+      assert.ok(u.href.length < 1500);
+      searches++;
+      const [, lo, hi] = q.match(/\[(\S+) TO (\S+)\]/) || ["", "*", "*"];
+      const skip = new Set(q.split(" NOT recordControlNumber:(")[1]?.slice(0, -1).split(" OR "));
+      const left = ids.filter(id => !skip.has(id) && (lo === "*" || id >= lo) && (hi === "*" || id <= hi));
+      return results(left.length, left.slice(0, 20).map(id => row(id, "DVD", "")));
+    });
+    let [t] = await plan(site, ctx);
+    assert.equal(t.count, count);
+    assert.equal(t.pages, Math.ceil(count / 3));
+    const got = [];
+    for (let n = 1; n <= t.pages; n += 2) {
+      const batch = [n + 1, n].filter(i => i <= t.pages);
+      got.push(...(await Promise.all(batch.map(i => page(site, t, i, ctx)))).flat().map(r => r.id));
+      if (n % 100 === 7) t = JSON.parse(JSON.stringify(t));
+    }
+    assert.deepEqual(got.sort(), ids.sort());
+    assert.equal(details, count);
+    assert.ok(searches < count / 8, searches + " searches");
+  });
+}
+
+test("German season labels keep a series matchable and separate the seasons", async () => {
+  const ctx = fixture(() => list(3, [row("A", "Babylon Berlin. Staffel 5"), row("B", "Landman. Staffel 2"), row("C", "Die Staffel")]));
+  const [t] = await plan(lib, ctx);
+  assert.deepEqual((await page(lib, t, 1, ctx)).map(r => [r.title, r.sub]), [["Babylon Berlin", "Staffel 5"], ["Landman", "Staffel 2"], ["Die Staffel", ""]]);
+});
+
+test("a search that shrinks or grows during the copy cannot silently lose records", async () => {
+  for (const remaining of [[], [row("B"), row("C")]]) {
+    const [t] = await plan(lib, fixture(() => list(2, [row("A")])));
+    await assert.rejects(page(lib, t, 2, fixture(() => list(remaining.length, remaining))), /total/);
   }
-  assert.deepEqual(got.sort(), ids.sort());
-  assert.ok(calls < 65);
 });
 
 test("an empty search, a bad answer, a repeated page or the wrong holding cannot become a partial copy", async () => {
   assert.deepEqual(await plan(lib, fixture(() => list(0, []))), []);
   await assert.rejects(plan(lib, fixture(() => "Sign in")), /result count/);
-  await assert.rejects(plan(lib, { fetch: async () => new Response("", { status: 429 }) }), /429/);
+  for (const status of [403, 429]) await assert.rejects(plan(lib, { fetch: async () => new Response("", { status }) }), new RegExp(String(status)));
+  await assert.rejects(plan(lib, fixture(() => list(2, [row("A"), row("A")]))), /Duplicate/);
+  await assert.rejects(plan(lib, fixture(() => list(1, [row("A OR *")]))), /Unexpected/);
   const [t] = await plan(lib, fixture(() => list(2, [row("A")])));
   await assert.rejects(page(lib, t, 2, fixture(() => list(1, [row("A")]))), /repeated/);
   const [lazy] = await plan(lib, fixture(() => list(1, [row("A", "One", "")])));
   await assert.rejects(page(lib, lazy, 1, fixture(() => detail("B", 1))), /availability/);
+  await assert.rejects(page(lib, lazy, 1, fixture(() => detail("A", 1, "Loans this year"))), /availability/);
+  await assert.rejects(page(lib, lazy, 1, fixture(() => detail("A", 1, "Available", "?"))), /reservation/);
+  assert.equal((await page(lib, lazy, 1, fixture(() => detail("A", 0, "Verf&uuml;gbar"))))[0].avail, 0);
 });

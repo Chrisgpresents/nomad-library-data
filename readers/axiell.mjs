@@ -1,13 +1,15 @@
-// Axiell Arena. A DVD search returns 20 records in Bedfordshire. The numbered links belong to a
+// Axiell Arena. The DVD searches we tested return 20 records. The numbered links belong to a
 // Wicket session, which can expire between requests. Page by record number instead (see axiell.md).
 export const system = "axiell";
 
 export function libFromUrl(url) {
   let u; try { u = new URL(url); } catch { return null; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
-  const host = u.hostname, root = (u.pathname.match(/^((?:\/[\w.-]+)*\/web\/[\w-]+)/i) || ["", "/web/arena"])[1];
+  const host = u.hostname === "stadtbibliothek.freiburg.de" ? "www." + u.hostname : u.hostname;
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return null;
+  const root = (u.pathname.match(/^((?:\/[\w.-]+)*\/web\/[\w-]+)/i) || ["", "/web/arena"])[1];
   // The German portals advertise /suche and /results at the root, without /web/arena.
-  if (/^(?:hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)$/.test(host) || /^\/suche(?:[;/]|$)/.test(u.pathname)) {
+  if (/^(?:hagen\.arena\.axiell\.de|www\.stadtbibliothek\.freiburg\.de)$/.test(host) || /^\/suche(?:[;/]|$)/.test(u.pathname)) {
     return { id: "axiell." + host, host, base: "https://" + host, search: "/suche" };
   }
   const id = "axiell." + host + (root === "/web/arena" ? "" : "_" + root.slice(1).toLowerCase().replace(/[^a-z0-9]+/g, "-"));
@@ -18,9 +20,12 @@ export function recordTemplate(lib) {
   return lib.base + "/results?p_p_id=crDetailWicket_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal&p_r_p_arena_urn%3Aarena_search_item_id={id}";
 }
 
-const entities = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", rsquo: "’", ndash: "–" };
-const decode = s => s.replace(/&(amp|quot|apos|lt|gt|nbsp|rsquo|ndash|#\d+|#x[\da-f]+);/gi, (_, k) => {
-  if (k[0] !== "#") return entities[k.toLowerCase()];
+const entities = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", rsquo: "’", ndash: "–", uuml: "ü", auml: "ä", ouml: "ö", szlig: "ß" };
+const decode = s => s.replace(/&(amp|quot|apos|lt|gt|nbsp|rsquo|ndash|[auo]uml|szlig|#\d+|#x[\da-f]+);/gi, (_, k) => {
+  if (k[0] !== "#") {
+    const c = entities[k.toLowerCase()];
+    return /^[AUO]uml$/.test(k) ? c.toUpperCase() : c;
+  }
   const n = Number(k.slice(1).replace(/^x/i, "0x"));
   return n <= 0x10ffff ? String.fromCodePoint(n) : "";
 });
@@ -33,12 +38,13 @@ function cover(s, lib, id) {
   if (!src || /indicator\.gif|wicket|jsessionid|p_auth|no[_-]?image/i.test(src)) return "";
   try {
     const u = new URL(decode(src), lib.base + "/");
-    if (u.protocol !== "https:" || u.username || u.password) return "";
+    if (u.protocol !== "https:" || u.username || u.password || u.hash) return "";
+    if ([...u.searchParams.keys()].some(k => /token|session|auth|wicket|back_url/i.test(k))) return "";
     // Some Arena sites supply a public resourceCover link. Other portlet resources can be session-bound.
     if (/portletResources/i.test(u.pathname)) {
       const p = u.searchParams;
       if (u.origin !== new URL(lib.base).origin || u.pathname !== "/o/arena-portlet/portletResources" ||
-          p.get("resource") !== "resourceCover" || p.get("recordId") !== id || u.hash ||
+          p.get("resource") !== "resourceCover" || p.get("recordId") !== id || new Set(p.keys()).size !== p.size ||
           [...p.keys()].some(k => !["resource", "portalSiteId", "recordId", "agencyName", "width", "height"].includes(k))) return "";
     }
     return u.href;
@@ -47,7 +53,7 @@ function cover(s, lib, id) {
 }
 
 async function get(ctx, url) {
-  const r = await ctx.fetch(url);
+  const r = await ctx.fetch(url, { redirect: "manual" });
   if (!r.ok) throw new Error("Arena HTTP " + r.status);
   return r.text();
 }
@@ -74,7 +80,9 @@ async function search(lib, query, ctx) {
     const status = field(s, "arena-record-availability");
     const avail = /\barena-available\b/.test(status) ? 1 : /\barena-(?:unavailable|not-available)\b/.test(status) ? 0 : null;
     const disc = +(value(s, "arena-record-year").match(/(?:19|20)\d{2}/) || [0])[0];
-    rows.push({ id, title, sub: "", f: "d", disc, cover: cover(s, lib, id), avail, holds: 0, subj: value(s, "arena-record-subject"), plat: "" });
+    // Nomad matches a TV series by its main title and shows each season on its own card.
+    const season = title.match(/^(.+?)[.,:]\s*((?:Staffel|Season)\s+\d+\.?)$/i);
+    rows.push({ id, title: season ? season[1] : title, sub: season ? season[2] : "", f: "d", disc, cover: cover(s, lib, id), avail, holds: 0, subj: value(s, "arena-record-subject"), plat: "" });
   }
   if (new Set(rows.map(r => r.id)).size !== rows.length) throw new Error("Duplicate Arena record numbers");
   if ((count && !rows.length) || rows.length > count) throw new Error("Incomplete Arena search results");
@@ -109,6 +117,7 @@ async function more(lib, t, ctx) {
       if (seen.has(r.id)) throw new Error("Arena repeated a search result");
       seen.add(r.id);
     }
+    if (seen.size > t.count || (seen.size === t.count && rows.length < count)) throw new Error("Arena search grew beyond the planned total");
     if (rows.length === count) t.ranges.pop();
     if (rows.length) { t.rows.push(...rows); return; }
   }
@@ -123,8 +132,10 @@ async function availability(lib, row, ctx) {
   const available = ["arena-availsummary-loans", "arena-availsummary-available"]
     .map(cls => text(field(html, cls)).match(/^(?:Available|Verfügbar|Ausleihbar):\s*(\d+)$/i)).find(Boolean);
   if (text(field(html, "arena-record-id")) !== row.id || !available) throw new Error("Missing Arena availability for this record");
+  const holds = value(html, "arena-availsummary-reservations");
+  if (holds && !/^\d+$/.test(holds)) throw new Error("Unexpected Arena reservation count");
   row.avail = +available[1] > 0 ? 1 : 0;
-  row.holds = +value(html, "arena-availsummary-reservations") || 0;
+  row.holds = +holds || 0;
   return row;
 }
 

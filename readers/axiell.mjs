@@ -6,6 +6,10 @@ export function libFromUrl(url) {
   let u; try { u = new URL(url); } catch { return null; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
   const host = u.hostname, root = (u.pathname.match(/^((?:\/[\w.-]+)*\/web\/[\w-]+)/i) || ["", "/web/arena"])[1];
+  // The German portals advertise /suche and /results at the root, without /web/arena.
+  if (/^(?:hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)$/.test(host) || /^\/suche(?:[;/]|$)/.test(u.pathname)) {
+    return { id: "axiell." + host, host, base: "https://" + host, search: "/suche" };
+  }
   const id = "axiell." + host + (root === "/web/arena" ? "" : "_" + root.slice(1).toLowerCase().replace(/[^a-z0-9]+/g, "-"));
   return { id, host, base: "https://" + host + root };
 }
@@ -24,12 +28,20 @@ const text = s => decode(s.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim()
 const field = (s, cls) => (s.match(new RegExp('<(div|span|h[1-6])\\b[^>]*class=["\'][^"\']*\\b' + cls + '\\b[^"\']*["\'][^>]*>([\\s\\S]*?)</\\1>', "i")) || [])[2] || "";
 const value = (s, cls) => text(field(field(s, cls), "arena-value"));
 
-function cover(s, lib) {
+function cover(s, lib, id) {
   const src = (field(s, "arena-record-cover").match(/<img\b[^>]*\bsrc=["']([^"']+)/i) || [])[1];
-  if (!src || /indicator\.gif|wicket|jsessionid|p_auth|portletResources|no[_-]?image/i.test(src)) return "";
+  if (!src || /indicator\.gif|wicket|jsessionid|p_auth|no[_-]?image/i.test(src)) return "";
   try {
     const u = new URL(decode(src), lib.base + "/");
-    if (u.protocol === "https:" && !u.username && !u.password) return u.href;
+    if (u.protocol !== "https:" || u.username || u.password) return "";
+    // Some Arena sites supply a public resourceCover link. Other portlet resources can be session-bound.
+    if (/portletResources/i.test(u.pathname)) {
+      const p = u.searchParams;
+      if (u.origin !== new URL(lib.base).origin || u.pathname !== "/o/arena-portlet/portletResources" ||
+          p.get("resource") !== "resourceCover" || p.get("recordId") !== id || u.hash ||
+          [...p.keys()].some(k => !["resource", "portalSiteId", "recordId", "agencyName", "width", "height"].includes(k))) return "";
+    }
+    return u.href;
   } catch {}
   return "";
 }
@@ -46,12 +58,12 @@ async function search(lib, query, ctx) {
     "p_r_p_arena_urn:arena_facet_queries": "mediaClass_facet=dvd", "p_r_p_arena_urn:arena_search_query": query,
     "p_r_p_arena_urn:arena_search_type": "solr",
   });
-  const html = await get(ctx, lib.base + "/search?" + params);
-  // The hidden count above the sort controls works independently of the language of the page.
-  const hits = html.match(/<!--Sort according to-->\s*<span\b[^>]*>\s*(\d+)\s*<\/span>/i) ||
-    html.match(/returned\s+([\d,]+)\s+hits?\b/i);
+  const html = await get(ctx, lib.base + (lib.search || "/search") + "?" + params);
+  // In Hagen and Freiburg the hidden sort count is zero even when the results list is full.
+  const hits = text(field(html, "feedbackPanelINFO")).match(/\b(?:returned|hat)\s+([\d.,]+)\s+(?:hits?|Treffer ergeben)\.?$/i) ||
+    html.match(/<!--Sort according to-->\s*<span\b[^>]*>\s*(\d+)\s*<\/span>/i);
   if (!hits) throw new Error("Arena search has no result count");
-  const count = Number(hits[1].replace(/,/g, ""));
+  const count = Number(hits[1].replace(/[.,]/g, ""));
   const rows = [];
   for (const s of html.split(/<div\b[^>]*class=["'][^"']*\barena-library-record\b[^"']*["'][^>]*>/i).slice(1)) {
     const id = text(field(s, "arena-record-id"));
@@ -62,7 +74,7 @@ async function search(lib, query, ctx) {
     const status = field(s, "arena-record-availability");
     const avail = /\barena-available\b/.test(status) ? 1 : /\barena-(?:unavailable|not-available)\b/.test(status) ? 0 : null;
     const disc = +(value(s, "arena-record-year").match(/(?:19|20)\d{2}/) || [0])[0];
-    rows.push({ id, title, sub: "", f: "d", disc, cover: cover(s, lib), avail, holds: 0, subj: value(s, "arena-record-subject"), plat: "" });
+    rows.push({ id, title, sub: "", f: "d", disc, cover: cover(s, lib, id), avail, holds: 0, subj: value(s, "arena-record-subject"), plat: "" });
   }
   if (new Set(rows.map(r => r.id)).size !== rows.length) throw new Error("Duplicate Arena record numbers");
   if ((count && !rows.length) || rows.length > count) throw new Error("Incomplete Arena search results");
@@ -109,7 +121,7 @@ async function availability(lib, row, ctx) {
   if (row.avail != null) return row;
   const html = await get(ctx, recordTemplate(lib).replace("{id}", encodeURIComponent(row.id)));
   const available = ["arena-availsummary-loans", "arena-availsummary-available"]
-    .map(cls => text(field(html, cls)).match(/^Available:\s*(\d+)$/i)).find(Boolean);
+    .map(cls => text(field(html, cls)).match(/^(?:Available|Verfügbar|Ausleihbar):\s*(\d+)$/i)).find(Boolean);
   if (text(field(html, "arena-record-id")) !== row.id || !available) throw new Error("Missing Arena availability for this record");
   row.avail = +available[1] > 0 ? 1 : 0;
   row.holds = +value(html, "arena-availsummary-reservations") || 0;

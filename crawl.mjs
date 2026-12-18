@@ -518,6 +518,7 @@ function publishTopUp(slug, r) {
   // while rotating, a top-up always rewrites the copy so its date (the site's "updated <date>") says when it was read
   if (r.fresh.length || r.updated || ROTATING) {
     const rows = [...r.fresh, ...d.rows];
+    if (!DRY && guardCopy(slug, rows, r.sc || d.sc || "", { titles: false })) { index[slug] = { ...prev, full, topped: now, tc: r.cost }; return; }
     const adds = [...(r.fresh.length ? [[now, r.fresh.length]] : []), ...(Array.isArray(d.adds) ? d.adds : legacyAdds(d, full))].slice(0, 60);
     const extra = d.rec ? `,"rec":${JSON.stringify(d.rec)},"sys":${JSON.stringify(d.sys || "")}${d.na ? ',"na":1' : ""}` : "";
     const raw = `{"ver":${now},"finished":${now},"full":${full},"adds":${JSON.stringify(adds)},"total":${rows.length},"sc":${JSON.stringify(r.sc || d.sc || "")}${extra},"rows":[${rows.map(x => JSON.stringify(x)).join(",")}]}`;
@@ -555,6 +556,9 @@ async function finishLibrary(slug, st, name, index) {
   }
   if (degraded > rows.length * 0.02) problems.push(`ratings lookup failed for ${degraded} titles`);
   if (problems.length) return { result: "failed", error: "validation: " + problems.join("; ") };
+  // validate() already judged the title count (with the retry.json exception), so the guard only judges covers here
+  const worse = DRY ? null : guardCopy(slug, rows, st.sc || "", { titles: false });
+  if (worse) return { result: "failed", error: "kept the published copy: " + worse };
   const finished = Date.now();
   // na: this catalog reports no shelf status at all (e.g. older LS2 PAC), so the page must not call everything checked out
   const na = st.rec && rows.length > 50 && !rows.some(r => r[6]);
@@ -643,6 +647,30 @@ function restoreCovers(bc) {
   log(`mirror ${bc}: ${n} cover links restored or repaired`);
   return n;
 }
+// ---- keep the better copy (Chris, 12.18.26: "we can't have that. We have to make sure we keep the library maintained")
+// Before any new copy replaces the published one: a title that lost its cover keeps the one it had (if that one still
+// counts as a cover), and if the new copy still has covers on more than 5 points fewer of its titles, or (mirrors) under
+// 60% of the titles, the published copy stays and status.json "guard" says why. guard-accept.json { "<slug>": "why" }
+// lets one deliberate drop through (remove the line after that copy is published).
+const GUARD_COVER_DROP = +(process.env.GUARD_COVER_DROP || 0.05), GUARD_MIN_TITLES = +(process.env.GUARD_MIN_TITLES || 0.6);
+const GUARD_ACCEPT = readJson(new URL("./guard-accept.json", import.meta.url), {});
+function publishedCopy(slug) { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", slug + ".json.gz")))); } catch { return null; } }
+function coverShare(rows, sc) { if (!rows?.length) return 0; let n = 0; for (const r of rows) if (r[5] && shortCover(r[5], sc)) n++; return n / rows.length; }
+function guardCopy(slug, rows, sc, { old = publishedCopy(slug), titles = true } = {}) {
+  if (!old?.rows?.length || !rows.length) return null;
+  const oldSc = old.sc || sc, before = new Map();
+  for (const r of old.rows) { const c = r[5] && shortCover(r[5], oldSc); if (c && (c[0] !== "~" || sc)) before.set(r[0], r[5]); }
+  let kept = 0;
+  if (before.size) for (const r of rows) if (!r[5] && before.has(r[0])) { r[5] = before.get(r[0]); kept++; }
+  if (kept) log(`guard ${slug}: ${kept} titles kept the cover they had`);
+  const was = coverShare(old.rows, oldSc), now = coverShare(rows, sc), why = [];
+  if (titles && rows.length < old.rows.length * GUARD_MIN_TITLES) why.push(`${rows.length} titles, the published copy has ${old.rows.length}`);
+  if (now < was - GUARD_COVER_DROP) why.push(`covers on ${(now * 100).toFixed(0)}% of titles, the published copy has ${(was * 100).toFixed(0)}%`);
+  if (!why.length || GUARD_ACCEPT[slug]) { if (status.guard?.[slug]) delete status.guard[slug]; if (why.length) log(`guard ${slug}: accepted by guard-accept.json (${why.join("; ")})`); return null; }
+  (status.guard ||= {})[slug] = { why: why.join("; "), at: new Date().toISOString(), was: +was.toFixed(3), now: +now.toFixed(3), titles: [old.rows.length, rows.length] };
+  log(`::warning::guard ${slug}: kept the published copy (${why.join("; ")})`);
+  return why.join("; ");
+}
 function publishMirror(bc, rows, when = Date.now()) {
   const m = MIRRORS[bc], file = path.join(OUT, "snap", bc + ".json.gz");
   let old = null; try { old = JSON.parse(zlib.gunzipSync(fs.readFileSync(file))); } catch {}
@@ -676,6 +704,7 @@ function publishMirror(bc, rows, when = Date.now()) {
     }
     (status.mirrors ||= {})[bc] = { state: "proven", reader: m.reader, kept: +kept.toFixed(3), size: +size.toFixed(2), at: new Date().toISOString() };
   }
+  if (!DRY && guardCopy(bc, out, sc, { old })) return false;
   const now = when;
   const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });

@@ -53,6 +53,10 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   (`seed/covers/<slug>.json.gz`, 79 libraries, from the 12.1.26 copies), and that cover wins over the catalog's own
   link. Links that load nothing are turned into the short Syndetics form `~isbn~upc~oclc` with the library's client:
   UPCs filed as isbn, switched-off Content Cafe accounts, Encore BibImage thumbnails, Spydus links with spaces.
+- **A worse copy never replaces a better one (12.18.26):** before any copy is published (full copy, top-up, mirror), a
+  title that lost its cover keeps the one it had, and a copy with covers on more than 5 points fewer of its titles, or a
+  mirror with under 60% of the titles, is not published: the old copy stays and `status.json` "guard" says why. A
+  deliberate drop goes through with a line in `guard-accept.json` (`{ "<slug>": "why" }`). Test: `node test/keep-better.mjs`.
 
 ## Capacity (measured 10.11.26 on GitHub-hosted runners; out of date since 11.10.26, see the weekly rotation above)
 - The library gateway allows an address about 480 requests, then answers 403 for about 3 minutes, then allows about 480 more (two cycles seen, no 429 or 5xx). Page size is capped at 25 titles whatever `limit` says, so a library costs about titles / 25 + 3 requests (Alameda: 25,393 titles = 1,018 requests).

@@ -1,0 +1,28 @@
+// The keep-the-better-copy guard in crawl.mjs (12.18.26): a new copy with fewer covers or far fewer titles never replaces the published one.
+import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import zlib from "node:zlib";
+const src = fs.readFileSync(new URL("../crawl.mjs", import.meta.url), "utf8");
+const block = (src.slice(src.indexOf("const digits = v =>"), src.indexOf("function seedCovers(")) +
+  src.slice(src.indexOf("const GUARD_COVER_DROP"), src.indexOf("function publishMirror("))).replace("import.meta.url", '"file:///none"');
+const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "guard-")); fs.mkdirSync(path.join(OUT, "snap"));
+const status = { libraries: {} }, logs = [];
+const { guardCopy } = new Function("fs", "path", "zlib", "OUT", "status", "log", "readJson", block + "; return { guardCopy };")(fs, path, zlib, OUT, status, m => logs.push(m), () => ({}));
+let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? "  pass: " : "  FAIL: ") + m); };
+const row = (id, c) => [id, "T" + id, "", "b", "", c, 1, 0, "", 0, "", 0, 0, "", 0];
+const put = (slug, rows, sc = "cl") => fs.writeFileSync(path.join(OUT, "snap", slug + ".json.gz"), zlib.gzipSync(JSON.stringify({ sc, rows })));
+const many = (n, c, p = "r") => Array.from({ length: n }, (_, i) => row(p + i, typeof c === "function" ? c(i) : c));
+put("a", many(100, "~9780000000001~~"));
+// 1) the catalog dropped every cover: each title keeps its old cover, so the copy passes
+let rows = many(100, "");
+ok(guardCopy("a", rows, "cl") === null && rows.every(r => r[5]), "titles that lost their cover keep the old one");
+// 2) new titles without covers drag the share down 36 points: refused and flagged
+ok(/covers on 64%/.test(guardCopy("a", many(125, i => i < 80 ? "~9780000000001~~" : "", "n"), "cl") || "") && !!status.guard?.a, "a copy with far fewer covers is refused and flagged");
+// 3) far fewer titles: refused, unless the caller already judged the title count
+ok(/40 titles/.test(guardCopy("a", many(40, ""), "cl") || ""), "a copy with 40% of the titles is refused");
+ok(guardCopy("a", many(40, ""), "cl", { titles: false }) === null, "titles: false leaves the count to validate()");
+// 4) a dead link the repair blanked on purpose (Encore, no Syndetics client) is not a lost cover
+put("b", many(50, "https://x.org/iii/encore/home?service=BibImage&isxn=", "e"), "");
+ok(guardCopy("b", many(50, "", "e"), "") === null, "blanking links that load nothing is allowed");
+// 5) a good copy clears the flag; a first copy always publishes
+ok(guardCopy("a", many(100, "~9780000000001~~"), "cl") === null && !status.guard.a, "a good copy clears the flag");
+ok(guardCopy("new", [row("x", "")], "cl") === null, "a first copy always publishes");
+console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

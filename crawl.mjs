@@ -582,10 +582,30 @@ const MIRROR_MIN_KEPT = +(process.env.MIRROR_MIN_KEPT || 0.8), MIRROR_MAX_SIZE =
 const mirrorOf = new Map();
 for (const [bc, m] of Object.entries(MIRRORS)) mirrorOf.set(m.reader, [...(mirrorOf.get(m.reader) || []), bc]);
 // "https://secure.syndetics.com/index.aspx?isbn=X/SC.GIF&client=c&upc=U&oclc=O" -> "~X~U~O" (the site's short form)
-function shortCover(c) {
-  if (!/syndetics\.com/i.test(c || "")) return c || "";
+// Cover links in the short Syndetics form "~isbn~upc~oclc" (the site builds the image link with the library's Syndetics
+// client, "sc"). 12.18.26 cover audit of every copy: links that load nothing are turned into that form here:
+// - Sierra skins put a disc's 12-digit UPC in the isbn slot (St Paul, Cincinnati): Syndetics answers a blank for it as
+//   isbn and the real cover as upc, so a 12-digit "isbn" moves to upc.
+// - Content Cafe jackets (Naperville, Hayward): those library accounts are switched off ("UserID is not set to active",
+//   63 bytes of text). The number goes into the short form for the library's Syndetics client; a stray space or line
+//   break inside the link (Hayward) is cut.
+// - Encore BibImage thumbnails (Thunder Bay, Glendale): a 68-byte blank for every disc. Same: the upc/isxn goes into
+//   the short form. A library with no Syndetics client gets no link, so the site shows its title card.
+const digits = v => (decodeURIComponent(String(v || "").replace(/\+/g, " ")).match(/[0-9]{8,14}[0-9X]?/i) || [""])[0];
+function short3(isbn, upc, oclc) {
+  isbn = digits(isbn); upc = digits(upc); oclc = String(oclc || "").replace(/\D/g, "");
+  if (isbn && !/^(\d{9}[\dX]|\d{13})$/i.test(isbn)) { if (!upc) upc = isbn; isbn = ""; }
+  return isbn || upc || oclc ? "~" + isbn + "~" + upc + "~" + oclc : "";
+}
+function shortCover(c, sc) {
+  c = String(c || "").replace(/[\s\x00-\x1f]+/g, "");
+  if (!c) return "";
   const q = k => (c.match(new RegExp("[?&]" + k + "=([^&/]*)", "i")) || [])[1] || "";
-  return "~" + q("isbn") + "~" + q("upc") + "~" + q("oclc");
+  if (c[0] === "~") { const [, i, u, o] = c.split("~"); return short3(i, u, o); }
+  if (/syndetics\.com/i.test(c)) return short3(q("isbn"), q("upc"), q("oclc"));
+  if (/contentcafe\d*\.btol\.com/i.test(c)) return sc ? short3(q("Value"), "", "") : "";
+  if (/\/iii\/encore\/home\?.*service=BibImage/i.test(c)) return sc ? short3(q("isxn"), q("upc"), "") : "";
+  return c;
 }
 function seedCovers(bc) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/covers/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
@@ -593,16 +613,19 @@ function seedCovers(bc) {
 // a published mirror copy whose titles lost their covers gets them back from the seed now, not at its next refresh
 function restoreCovers(bc) {
   const seed = seedCovers(bc), file = path.join(OUT, "snap", bc + ".json.gz");
-  if (!seed?.c || DRY || !fs.existsSync(file)) return 0;
+  if (DRY || !fs.existsSync(file)) return 0;
   const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
   let n = 0;
-  for (const r of d.rows || []) if (!r[5] && seed.c[r[0]]) { r[5] = seed.c[r[0]]; n++; }
-  if (!d.sc && seed.sc) { d.sc = seed.sc; n++; }
+  if (!d.sc && seed?.sc) { d.sc = seed.sc; n++; }
+  for (const r of d.rows || []) {
+    if (!r[5] && seed?.c?.[r[0]]) { r[5] = seed.c[r[0]]; n++; }
+    const s5 = shortCover(r[5], d.sc); if (s5 !== (r[5] || "")) { r[5] = s5 || seed?.c?.[r[0]] || ""; n++; }
+  }
   if (!n) return 0;
   const raw = JSON.stringify(d), gz = zlib.gzipSync(raw, { level: 9 });
   writeAtomic(file, gz);
   if (index[bc]) Object.assign(index[bc], { bytes: gz.length, rawBytes: raw.length });
-  log(`mirror ${bc}: ${n} covers restored from the BiblioCommons seed`);
+  log(`mirror ${bc}: ${n} cover links restored or repaired`);
   return n;
 }
 function publishMirror(bc, rows, when = Date.now()) {
@@ -620,11 +643,12 @@ function publishMirror(bc, rows, when = Date.now()) {
   // or seed/covers/<slug>.json.gz, saved 12.18.26 from the 12.1.26 BiblioCommons copies: 9 switched libraries had lost
   // every cover, Allegheny 60,685 of them).
   const seed = seedCovers(bc), oldCovers = new Map(Object.entries(seed?.c || {}));
-  for (const r of old?.rows || []) if (r[5]) oldCovers.set(r[0], r[5]);
+  const sc = old?.sc || seed?.sc || "";
+  for (const r of old?.rows || []) { const c = shortCover(r[5], sc); if (c) oldCovers.set(r[0], c); }
   const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(","), ...before.split(",")].filter(Boolean))].join(",") : now;
   // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
   const strip = m.strip ? new RegExp(m.strip) : null;
-  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = shortCover(x[5]) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
+  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
   // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
   // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
   // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.
@@ -638,7 +662,7 @@ function publishMirror(bc, rows, when = Date.now()) {
     (status.mirrors ||= {})[bc] = { state: "proven", reader: m.reader, kept: +kept.toFixed(3), size: +size.toFixed(2), at: new Date().toISOString() };
   }
   const now = when;
-  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(old?.sc || seed?.sc || "")},"src":${JSON.stringify(m.reader.split(".")[0])},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
+  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (DRY) { writeAtomic(path.join(OUT, "dry", bc + ".json.gz"), gz); return; }
   writeAtomic(file, gz);

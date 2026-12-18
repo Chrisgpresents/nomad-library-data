@@ -631,8 +631,10 @@ function restoreCovers(bc) {
   let n = 0;
   if (!d.sc && seed?.sc) { d.sc = seed.sc; n++; }
   for (const r of d.rows || []) {
-    if (!r[5] && seed?.c?.[r[0]]) { r[5] = seed.c[r[0]]; n++; }
-    const s5 = shortCover(r[5], d.sc); if (s5 !== (r[5] || "")) { r[5] = s5 || seed?.c?.[r[0]] || ""; n++; }
+    // the cover BiblioCommons gave a title wins: the catalog's own link is often one that loads nothing (Cincinnati's
+    // 10-digit numbers, switched-off Content Cafe accounts)
+    const want = seed?.c?.[r[0]] || shortCover(r[5], d.sc);
+    if (want !== (r[5] || "")) { r[5] = want; n++; }
   }
   if (!n) return 0;
   const raw = JSON.stringify(d), gz = zlib.gzipSync(raw, { level: 9 });
@@ -661,7 +663,7 @@ function publishMirror(bc, rows, when = Date.now()) {
   const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(","), ...before.split(",")].filter(Boolean))].join(",") : now;
   // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
   const strip = m.strip ? new RegExp(m.strip) : null;
-  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
+  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = seed?.c?.[id] || shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
   // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
   // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
   // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.

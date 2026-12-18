@@ -123,6 +123,9 @@ Knobs (env): `LIB_GAP_SEC` 5, `SERVER_GAP_SEC` 2, `DAY_FACTOR` 2, `REFRESH_ANYTI
 - `READER_POOL: 40` (24 until 12.3.26) with an 11 GB heap: libraries read side by side, one library per catalog host at
   a time. Since 12.3.26 the pace is the polite one below, no longer once a second per host. Before this the copier read 6 at a time, finished about 2 libraries per 15 minutes
   and 2 day refreshes took 4 to 8 days. First slice after: 19 libraries and 9,085 pages in 17.6 minutes.
+- A reader's plan step (counting formats, Vega year ranges) keeps to the slice's time budget too (12.18.26): a Vega
+  catalog asking 180 s between requests held a slice for 50 minutes and nothing was published. A plan cut short is
+  thrown away and redone next slice.
 - Each 15 minute slice starts with `git pull`, so a reader fix or a new mirror is used without restarting the run.
 - `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A stuck
   library is tried once more every 7 days.

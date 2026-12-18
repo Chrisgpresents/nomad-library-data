@@ -318,7 +318,15 @@ async function crawlReader(id, st) {
   st.url = st.url || urls.get(id) || index[id]?.url || "";
   const lib = readerLib(R, id, st.url), ctx = readerCtx(lib.host, R.system);
   if (!st.plan) {
-    st.plan = await R.plan(lib, ctx);
+    // the plan step checks the slice's time budget too: a Vega catalog asking 180 s between requests (whl-nls) spent
+    // hours splitting year ranges inside one 15 minute slice on 12.18.26, and nothing was published until it was cancelled
+    // (a reader that catches the stop would make a short plan, so a plan that hit the budget is thrown away and redone)
+    let late = false;
+    const planCtx = { ...ctx, fetch: (url, init) => { if (Date.now() > DEADLINE) { late = true; throw Object.assign(new Error("time budget"), { budget: true }); } return ctx.fetch(url, init); } };
+    let plan;
+    try { plan = await R.plan(lib, planCtx); } catch (e) { if (late) return { result: "paused" }; throw e; }
+    if (late) return { result: "paused" };
+    st.plan = plan;
     if (!st.plan.length) return { result: "failed", error: "the catalog lists no DVDs, Blu-rays or games" };
     for (const t of st.plan) { t.key = t.key || t.f; st.fmts[t.key] = { pages: Math.max(1, t.pages), count: t.count || 0 }; st.done[t.key] = new Set(); }
     st.rec = R.recordTemplate(lib); st.sys = R.system;

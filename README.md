@@ -49,6 +49,11 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   (no reader), and about 60 whose own catalog is not public.
 - Live: bclsnj (Burlington County, Polaris, 31,784 titles vs 28,874 from BiblioCommons, shelf status from "System Availability").
 
+- **Covers (12.18.26 audit of all 2,460 copies):** a mirror's titles keep the cover BiblioCommons gave them
+  (`seed/covers/<slug>.json.gz`, 79 libraries, from the 12.1.26 copies), and that cover wins over the catalog's own
+  link. Links that load nothing are turned into the short Syndetics form `~isbn~upc~oclc` with the library's client:
+  UPCs filed as isbn, switched-off Content Cafe accounts, Encore BibImage thumbnails, Spydus links with spaces.
+
 ## Capacity (measured 10.11.26 on GitHub-hosted runners; out of date since 11.10.26, see the weekly rotation above)
 - The library gateway allows an address about 480 requests, then answers 403 for about 3 minutes, then allows about 480 more (two cycles seen, no 429 or 5xx). Page size is capped at 25 titles whatever `limit` says, so a library costs about titles / 25 + 3 requests (Alameda: 25,393 titles = 1,018 requests).
 - A steady 1.1 requests/s (with 2 in flight; slow libraries like New York need 4 so latency does not cap the rate) copied Alameda in 15.5 minutes with no 403 at all, the same speed as bursting and waiting out blocks (1.2/s average). That is the default. The copier still waits out a block with one probe a minute if one happens.

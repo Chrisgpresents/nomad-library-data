@@ -310,7 +310,7 @@ function shapeReader(x) {
   const tv = /television|season \d|complete (series|season)|\bseason\b/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
   let plat = "";
   if (x.f === "g") { const hay = [x.title, x.sub, x.plat].join(" "); for (const [re, p] of PLATFORMS) if (re.test(hay)) { plat = p; break; } }
-  return [String(x.id), String(x.title || "").trim(), String(x.sub || "").trim(), x.f, +x.disc || 0, /^https?:\/\//.test(String(x.cover || "")) && !/no_image/i.test(x.cover) ? String(x.cover) : "",
+  return [String(x.id), String(x.title || "").trim(), String(x.sub || "").trim(), x.f, +x.disc || 0, readerCover(x.cover),
     x.avail ? 1 : 0, +x.holds || 0, genres.slice(0, 4).join(","), tv, plat, 0, 0, "", 0];
 }
 async function crawlReader(id, st) {
@@ -591,6 +591,19 @@ for (const [bc, m] of Object.entries(MIRRORS)) mirrorOf.set(m.reader, [...(mirro
 //   break inside the link (Hayward) is cut.
 // - Encore BibImage thumbnails (Thunder Bay, Glendale): a 68-byte blank for every disc. Same: the upc/isxn goes into
 //   the short form. A library with no Syndetics client gets no link, so the site shows its title card.
+// a reader's own cover link, tidied (12.18.26 audit): Spydus puts the title, spaces and all, into its Syndetics link
+// (nicaption=), and Sierra/Polaris skins file a disc's UPC in the isbn slot. A Syndetics link is rebuilt with only
+// isbn, upc, oclc and the library's client; anything else just loses stray spaces and line breaks.
+function readerCover(c) {
+  c = String(c || "").trim();
+  if (!/^https?:\/\//.test(c) || /no_image/i.test(c)) return "";
+  if (/syndetics\.com/i.test(c)) {
+    const q = k => (c.match(new RegExp("[?&]" + k + "=([^&/]*)", "i")) || [])[1] || "", client = q("client");
+    const t = shortCover(c);
+    if (client && t) { const [, isbn, upc, oclc] = t.split("~"); return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/MC.GIF&client=${client}&upc=${upc}&oclc=${oclc}`; }
+  }
+  return c.replace(/[\s\x00-\x1f]+/g, "");
+}
 const digits = v => (decodeURIComponent(String(v || "").replace(/\+/g, " ")).match(/[0-9]{8,14}[0-9X]?/i) || [""])[0];
 function short3(isbn, upc, oclc) {
   isbn = digits(isbn); upc = digits(upc); oclc = String(oclc || "").replace(/\D/g, "");

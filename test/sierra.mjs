@@ -205,3 +205,15 @@ test("a host that answers a bot wall or no menu fails plainly", async () => {
   const ctx403 = { log() {}, async fetch() { return { status: 403, ok: false, headers: { get: () => null }, async text() { return "Forbidden"; } }; } };
   await assert.rejects(R.plan(R.libFromUrl("https://walled2.example.org/"), ctx403), /HTTP 403/);
 });
+
+// --- the "briefCiteTable" skin (Allegheny, Central Arkansas, Chapel Hill): the jacket is the library's own
+// /bookjacket proxy, and the Syndetics cover is only in the link around it (12.18.26: these copies had no covers)
+test("cover from the Syndetics link around a /bookjacket image", async () => {
+  const R = await load();
+  const row = (i, id, title, isbn) => `<tr class="briefCitRow">\n<td class="briefCite">\n<table width="100%" class="briefCiteTable">\n<tr>
+<td valign="top" class="briefcitImageCellCHPL" width="19%">\n<strong>\n<a name='anchor_${i}'></a> ${i}\n.</strong>
+${isbn ? `<a href="http://syndetics.com/index.aspx?isbn=${isbn}/LC.JPG&client=chplp&type=hw7" target="_parent">` : "<a>"}<img src="/bookjacket?recid=${id}&size=0" border="0" alt="book jacket"></a></td>
+<td valign="top"><input type="checkbox" name="save" value="${id}" ><a href="/search?/X*&m=d&SORT=D/X*&m=d&SORT=D&SUBKEY=*/1%2C9%2C9%2CB/frameset&FF=X*&${i}%2C${i}%2C">${title}</a><br>Burbank : Studio, 2026<br></td></tr></table></td></tr>`;
+  const rows = R.rowsOf(list("", [row(1, "b1694122", "It's never over, Jeff Buckley", "8769640186"), row(2, "b1694119", "No jacket here", "")]), "d");
+  assert.deepEqual(rows.map((r) => [r.id, r.cover]), [["b1694122", "https://syndetics.com/index.aspx?isbn=8769640186/LC.JPG&client=chplp&type=hw7"], ["b1694119", ""]]);
+});

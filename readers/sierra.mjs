@@ -128,6 +128,9 @@ export function rowsOf(t, f) {
     const hay = [raw, detail, media, calls].join(" ");
     const disc = year(detail) || year(b.match(/<b>\s*((?:1[89]|20)\d\d)\s*<\/b>/)?.[1] || "");
     let cover = (b.match(/<img[^>]*src="(https?:\/\/[^"]*(?:syndetics|contentcafe|chilifresh|amazon|googleusercontent|books\.google|bookcover|jacket|covers?\.)[^"]*)"/i) || [])[1] || "";
+    // skins that show the library's own /bookjacket proxy wrap it in a link to the Syndetics cover (Allegheny,
+    // Central Arkansas, Chapel Hill): <a href="http://syndetics.com/index.aspx?isbn=...&client=..."><img src="/bookjacket?recid=...">
+    if (!cover) cover = ((b.match(/<a[^>]*href="((?:https?:)?\/\/[^"]*syndetics\.com\/[^"]*)"/i) || [])[1] || "").replace(/^\/\//, "https://");
     cover = cover.replace(/&amp;/g, "&").replace(/^http:/, "https:").replace(/\/SC\.gif/i, "/MC.GIF");
     if (/syndetics/i.test(cover) && /isbn=\/|isbn=&|isbn=$/i.test(cover) && !/upc=\d/i.test(cover) && !/oclc=\d/i.test(cover)) cover = "";
     const avail = items.some((c) => ON_SHELF.test(c[c.length - 1] || "")) ? 1 : 0;

@@ -53,6 +53,9 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   (`seed/covers/<slug>.json.gz`, 79 libraries, from the 12.1.26 copies), and that cover wins over the catalog's own
   link. Links that load nothing are turned into the short Syndetics form `~isbn~upc~oclc` with the library's client:
   UPCs filed as isbn, switched-off Content Cafe accounts, Encore BibImage thumbnails, Spydus links with spaces.
+  Sierra lists that cut a disc's UPC to 10 digits in the isbn slot (Cincinnati, 3,542 titles): a 10-digit number that
+  fails the ISBN-10 check is no cover, and the reader reads the whole UPC from the record page's "Standard No."
+  (25 records per list page, only titles without a working cover, so a library is repaired over its next refreshes).
 - **A worse copy never replaces a better one (12.18.26):** before any copy is published (full copy, top-up, mirror), a
   title that lost its cover keeps the one it had, and a copy with covers on more than 5 points fewer of its titles, or a
   mirror with under 60% of the titles, is not published: the old copy stays and `status.json` "guard" says why. A

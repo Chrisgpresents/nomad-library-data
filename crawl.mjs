@@ -317,6 +317,17 @@ async function crawlReader(id, st) {
   const R = await readerFor(id);
   st.url = st.url || urls.get(id) || index[id]?.url || "";
   const lib = readerLib(R, id, st.url), ctx = readerCtx(lib.host, R.system);
+  // a reader that looks covers up record by record (Sierra's cut-off UPCs) skips titles whose mirror copy already has a
+  // working cover (published copy or seed), and stops looking a minute before the slice's time budget
+  ctx.deadline = DEADLINE;
+  const known = new Set(), strips = [];
+  for (const bc of mirrorOf.get(id) || []) {
+    const m = MIRRORS[bc], cut = k => k.slice(m.prefix.length);
+    strips.push(m.strip ? new RegExp(m.strip) : null);
+    try { const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", bc + ".json.gz")))); for (const r of d.rows || []) if (String(r[0]).startsWith(m.prefix) && shortCover(r[5], d.sc)) known.add(cut(r[0])); } catch {}
+    for (const k of Object.keys(seedCovers(bc)?.c || {})) if (k.startsWith(m.prefix)) known.add(cut(k));
+  }
+  ctx.hasCover = rid => strips.some(re => known.has(re ? String(rid).replace(re, "") : String(rid)));
   if (!st.plan) {
     // the plan step checks the slice's time budget too: a Vega catalog asking 180 s between requests (whl-nls) spent
     // hours splitting year ranges inside one 15 minute slice on 12.18.26, and nothing was published until it was cancelled
@@ -616,10 +627,13 @@ function readerCover(c) {
   }
   return c.replace(/[\s\x00-\x1f]+/g, "");
 }
+function isbn10ok(s) { let t = 0; for (let i = 0; i < 10; i++) t += (10 - i) * (/x/i.test(s[i]) ? 10 : +s[i]); return t % 11 === 0; }
 const digits = v => (decodeURIComponent(String(v || "").replace(/\+/g, " ")).match(/[0-9]{8,14}[0-9X]?/i) || [""])[0];
 function short3(isbn, upc, oclc) {
   isbn = digits(isbn); upc = digits(upc); oclc = String(oclc || "").replace(/\D/g, "");
   if (isbn && !/^(\d{9}[\dX]|\d{13})$/i.test(isbn)) { if (!upc) upc = isbn; isbn = ""; }
+  // a 10-digit "isbn" that fails the ISBN-10 check digit is a cut-off UPC (Cincinnati): it loads a blank, so it is no cover
+  if (isbn && isbn.length === 10 && !isbn10ok(isbn)) isbn = "";
   return isbn || upc || oclc ? "~" + isbn + "~" + upc + "~" + oclc : "";
 }
 function shortCover(c, sc) {

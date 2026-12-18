@@ -129,7 +129,7 @@ test("Cincinnati: true size from 'entries 1-N' past the 32,000 display limit; ro
   const d = plan[1];
   const last = await R.page(lib, d, 739, ctx);
   assert.equal(last.length, 42);
-  assert.match(ctx.calls.at(-1), /\/search\?\/X\*&m=g&SORT=D\/X\*&m=g&SORT=D&SUBKEY=\*\/36901%2C36942%2C36942%2CB\/browse$/);
+  assert.match(ctx.calls.filter((c) => !/record=/.test(c)).at(-1), /\/search\?\/X\*&m=g&SORT=D\/X\*&m=g&SORT=D&SUBKEY=\*\/36901%2C36942%2C36942%2CB\/browse$/);
   const a = await R.page(lib, d, 1, ctx), b = await R.page(lib, d, 1, ctx);
   assert.deepEqual(a, b, "idempotent");
   assert.equal(a.length, 50);
@@ -176,7 +176,8 @@ test("eiNetwork: a list cut at 32,000 is read in publication-year slices", async
   const p0 = d.parts[0], p1 = d.parts[1];
   const rows = await R.page(lib, d, p0.pages + 1, ctx);
   assert.equal(rows.length, Math.min(50, p1.count));
-  assert.ok(ctx.calls.at(-1).includes(`X*&m=h&SORT=D&Da=${p1.da}&Db=${p1.db}&SUBKEY=*/1%2C${p1.count}%2C`), ctx.calls.at(-1));
+  const lastList = ctx.calls.filter((c) => !/record=/.test(c)).at(-1);
+  assert.ok(lastList.includes(`X*&m=h&SORT=D&Da=${p1.da}&Db=${p1.db}&SUBKEY=*/1%2C${p1.count}%2C`), lastList);
 });
 
 test("coolcat and MARINet skins; a scoped link searches inside its scope", async () => {
@@ -216,4 +217,14 @@ ${isbn ? `<a href="http://syndetics.com/index.aspx?isbn=${isbn}/LC.JPG&client=ch
 <td valign="top"><input type="checkbox" name="save" value="${id}" ><a href="/search?/X*&m=d&SORT=D/X*&m=d&SORT=D&SUBKEY=*/1%2C9%2C9%2CB/frameset&FF=X*&${i}%2C${i}%2C">${title}</a><br>Burbank : Studio, 2026<br></td></tr></table></td></tr>`;
   const rows = R.rowsOf(list("", [row(1, "b1694122", "It's never over, Jeff Buckley", "8769640186"), row(2, "b1694119", "No jacket here", "")]), "d");
   assert.deepEqual(rows.map((r) => [r.id, r.cover]), [["b1694122", "https://syndetics.com/index.aspx?isbn=8769640186/LC.JPG&client=chplp&type=hw7"], ["b1694119", ""]]);
+});
+
+test("Cincinnati: a UPC cut to 10 digits in the isbn slot gets the whole UPC from the record page", async () => {
+  const R = await load();
+  assert.equal(R.cutUpc("https://syndetics.com/index.aspx?isbn=8839298466/MC.GIF&client=513-369-3121&type=hw7"), "8839298466");
+  assert.equal(R.cutUpc("https://syndetics.com/index.aspx?isbn=0306406152/MC.GIF&client=x"), "", "a real ISBN-10 stays");
+  assert.equal(R.cutUpc("https://syndetics.com/index.aspx?isbn=8839298466/MC.GIF&client=x&upc=883929846672"), "");
+  const rec = `<tr><td valign="top" width="20%"  class="bibInfoLabel">Standard No.</td>\n<td class="bibInfoData">\n883929846672 (set)</td></tr>
+<tr><td valign="top" width="20%"  class="bibInfoLabel">Music No.</td>\n<td class="bibInfoData">\n3000102985 (set)</td></tr>`;
+  assert.deepEqual(R.standardNos(rec), ["883929846672"]);
 });

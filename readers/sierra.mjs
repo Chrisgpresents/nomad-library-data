@@ -192,7 +192,35 @@ export async function page(lib, task, n, ctx) {
   if (!part) return [];
   const t = await getText(ctx, listUrl(lib, part, (local - 1) * part.per + 1));
   if (!isList(t)) throw new Error("sierra: page " + n + " did not answer a result list (" + t.length + " bytes)");
-  return rowsOf(t, task.f);
+  const rows = rowsOf(t, task.f);
+  // Cincinnati's list shows a disc's UPC cut to its first 10 digits in the isbn slot ("isbn=8839298466" for UPC
+  // 883929846672): Syndetics answers a blank for it. A real ISBN-10 passes its check digit; for one that fails, the
+  // record page's "Standard No." holds the whole UPC (12.18.26: 3,542 Cincinnati discs had title cards for this).
+  let looked = 0;
+  for (const r of rows) {
+    const cut = cutUpc(r.cover);
+    if (!cut || looked >= MAX_LOOKUPS || ctx.hasCover?.(r.id) || (ctx.deadline && Date.now() > ctx.deadline - 60e3)) continue;
+    looked++;
+    try {
+      const rec = await getText(ctx, recordTemplate(lib).replace("{id}", r.id));
+      const upc = standardNos(rec).find((x) => x.length >= 12 && x.startsWith(cut));
+      r.cover = upc ? r.cover.replace(/isbn=[^/&]*/i, "isbn=").replace(/&upc=[^&]*/i, "") + "&upc=" + upc : "";
+    } catch (e) { if (e.budget) throw e; }
+  }
+  return rows;
+}
+const MAX_LOOKUPS = 25;   // record pages per list page; the rest wait for the next refresh (fixed ones are remembered)
+export function isbn10ok(s) { let t = 0; for (let i = 0; i < 10; i++) t += (10 - i) * (/x/i.test(s[i]) ? 10 : +s[i]); return t % 11 === 0; }
+// the 10 digits a Syndetics link carries as isbn when they are not a real ISBN-10 (a cut-off UPC), else ""
+export function cutUpc(cover) {
+  if (!/syndetics/i.test(cover || "") || /upc=\d/i.test(cover)) return "";
+  const i = (cover.match(/isbn=(\d{9}[\dX])(?![\dX])/i) || [])[1] || "";
+  return i && !isbn10ok(i) ? i : "";
+}
+export function standardNos(t) {
+  const out = [];
+  for (const m of t.matchAll(/bibInfoLabel">\s*(?:Standard No\.|UPC|Music No\.)\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/gi)) for (const d of m[1].matchAll(/\d{12,14}/g)) out.push(d[0]);
+  return out;
 }
 
 const GENERIC = /^(millennium|sierra|webpac|web ?opac|innopac|encore|classic)?\s*(web\s*)?(library\s*)?(catalog|opac)?$/i;

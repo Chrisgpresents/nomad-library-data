@@ -31,4 +31,8 @@ rows = many(100, i => i < 50 ? "" : "https://secure.syndetics.com/index.aspx?isb
 ok(guardCopy("ent", rows, "") === null && rows.every(r => r[5]), "whole cover links are kept without a Syndetics client");
 put("big", many(100, i => i < 96 ? "~9780000000001~~" : ""));
 ok(guardCopy("big", [...many(100, i => i < 96 ? "~9780000000001~~" : ""), ...many(90, i => i < 77 ? "~9780000000001~~" : "", "n")], "cl") === null, "nearly twice the titles with covers on 91% replaces a smaller copy with 96%");
+put("mid", many(100, i => i < 88 ? "~9780000000001~~" : ""));
+const grown = (covers) => [...many(100, i => i < 88 ? "~9780000000001~~" : ""), ...many(15, i => i < covers ? "~9780000000001~~" : "", "n")];
+ok(guardCopy("mid", grown(6), "cl") === null, "15% more titles and more covers in all replaces the older copy (Poudre River)");
+ok(/covers on/.test(guardCopy("mid", many(105, i => i < 84 ? "~9780000000001~~" : "", "z"), "cl") || ""), "hardly bigger with fewer covers is still refused");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

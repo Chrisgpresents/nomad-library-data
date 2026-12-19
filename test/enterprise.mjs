@@ -115,3 +115,11 @@ test("titles already copied under another format are not asked about again", asy
   assert.equal((await readAll(task(300, 300), ctx)).length, 0);
   assert.equal(ctx.calls.length, 1);
 });
+
+test("a profile that shows no shelf status is asked 3 times, then left alone", async () => {
+  const ctx = shelf(1500), real = ctx.fetch; let asked = 0;
+  ctx.fetch = async (u) => { if (!/loadavailability/.test(u)) return real(u); asked++; return { ok: true, async text() { return JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ titleId: "k" + i, availableCount: "Not Available", holdCount: "Not Available" }))); } }; };
+  const t = task(1500, 300), lib = libFromUrl("https://silent.ent.sirsi.net/client/en_US/default/"); let n = 0;
+  for (let i = 1; i <= 5; i++) n += (await page(lib, t, i, ctx)).length;
+  assert.equal(n, 1500); assert.equal(asked, 3);
+});

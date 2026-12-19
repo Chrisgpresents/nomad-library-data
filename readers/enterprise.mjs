@@ -232,7 +232,10 @@ function parseCells(html) {
   return rows;
 }
 
+// A profile that shows no shelf status (London's shared default: "Not Available" for every title) is asked 3 times, not 300
+const SILENT = new Map();
 async function availability(lib, ctx, keys) {
+  if (SILENT.get(lib.id) >= 3) return {};
   if (keys.length > AV) {
     const out = {};
     for (let i = 0; i < keys.length; i += AV) Object.assign(out, await availability(lib, ctx, keys.slice(i, i + AV)));
@@ -254,6 +257,7 @@ async function availability(lib, ctx, keys) {
       const h = parseInt(a.holdCount, 10);
       out[a.titleId] = { avail: n > 0 ? 1 : 0, holds: Number.isFinite(h) ? h : 0 };
     }
+    if (arr.length >= 20) SILENT.set(lib.id, arr.every((a) => a.availableCount === "Not Available") ? (SILENT.get(lib.id) || 0) + 1 : -1e9);
     return out;
   } catch (e) {
     if (e.resting || e.budget) throw e;      // the catalog asked us to stop: this page is read again later, not saved as "all out"

@@ -616,6 +616,8 @@ function validate(rows, st, prev) {
   return problems;
 }
 
+// the name goes into the copy too, for visitors who open it from a shared link (an address is not a name)
+const nameField = n => n && !/^[a-z0-9.-]+\.[a-z]{2,}(_.*)?$/i.test(n) ? `,"name":${JSON.stringify(n)}` : "";
 async function finishLibrary(slug, st, name, index) {
   const rows = st.rows, fake = dropFalseGames(rows);
   if (fake) log(`  ${slug}: ${fake} books listed as games were left out`);
@@ -636,7 +638,7 @@ async function finishLibrary(slug, st, name, index) {
   // na: this catalog reports no shelf status at all (e.g. older LS2 PAC), so the page must not call everything checked out
   const na = st.rec && noShelf(rows);
   const extra = st.rec ? `,"rec":${JSON.stringify(st.rec)},"sys":${JSON.stringify(st.sys || "")}${na ? ',"na":1' : ""}` : "";
-  const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
+  const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra}${st.rec ? nameField((name === slug || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) && st.libName ? st.libName : name) : ""},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (!DRY) {
     writeAtomic(path.join(OUT, "snap", slug + ".json.gz"), gz);
@@ -824,7 +826,7 @@ async function fillTwins(leadId, rows, when) {
     if (!old?.rows?.length || !old.rec) continue;
     const out = rows.map(r => [...r]);
     if (guardCopy(id, out, old.sc || "", { old })) { status.guard[id].of = when; continue; }   // not tried again with this same copy
-    const raw = `{"ver":${when},"finished":${when},"total":${out.length},"sc":${JSON.stringify(old.sc || "")},"rec":${JSON.stringify(old.rec)},"sys":${JSON.stringify(old.sys || "")}${noShelf(out) ? ',"na":1' : ""},"rows":[${out.map(r => JSON.stringify(r)).join(",")}]}`;
+    const raw = `{"ver":${when},"finished":${when},"total":${out.length},"sc":${JSON.stringify(old.sc || "")},"rec":${JSON.stringify(old.rec)},"sys":${JSON.stringify(old.sys || "")}${nameField(index[id].name)}${noShelf(out) ? ',"na":1' : ""},"rows":[${out.map(r => JSON.stringify(r)).join(",")}]}`;
     if (DRY) continue;
     const gz = await new Promise((ok, no) => zlib.gzip(raw, { level: 9 }, (e, b) => e ? no(e) : ok(b)));
     writeAtomic(file, gz);

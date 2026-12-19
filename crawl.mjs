@@ -758,7 +758,9 @@ function guardCopy(slug, rows, sc, { old = publishedCopy(slug), titles = true } 
   if (kept) log(`guard ${slug}: ${kept} titles kept the cover they had`);
   const was = coverShare(old.rows, oldSc), now = coverShare(rows, sc), why = [];
   if (titles && rows.length < old.rows.length * GUARD_MIN_TITLES) why.push(`${rows.length} titles, the published copy has ${old.rows.length}`);
-  if (now < was - GUARD_COVER_DROP) why.push(`covers on ${(now * 100).toFixed(0)}% of titles, the published copy has ${(was * 100).toFixed(0)}%`);
+  // a copy that grew a lot (12,054 -> 23,380 titles at a Cleveland-area library) and has more covers in all is the better one
+  const grew = rows.length >= old.rows.length * 1.25 && now >= 0.8 && now * rows.length >= was * old.rows.length;
+  if (now < was - GUARD_COVER_DROP && !grew) why.push(`covers on ${(now * 100).toFixed(0)}% of titles, the published copy has ${(was * 100).toFixed(0)}%`);
   if (!why.length || GUARD_ACCEPT[slug]) { if (status.guard?.[slug]) delete status.guard[slug]; if (why.length) log(`guard ${slug}: accepted by guard-accept.json (${why.join("; ")})`); return null; }
   (status.guard ||= {})[slug] = { why: why.join("; "), at: new Date().toISOString(), was: +was.toFixed(3), now: +now.toFixed(3), titles: [old.rows.length, rows.length] };
   log(`::warning::guard ${slug}: kept the published copy (${why.join("; ")})`);

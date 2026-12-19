@@ -29,4 +29,6 @@ ok(guardCopy("new", [row("x", "")], "cl") === null, "a first copy always publish
 put("ent", many(100, "https://secure.syndetics.com/index.aspx?isbn=9780000000001/MC.GIF&client=ohio"), "");
 rows = many(100, i => i < 50 ? "" : "https://secure.syndetics.com/index.aspx?isbn=9780000000001/MC.GIF&client=ohio");
 ok(guardCopy("ent", rows, "") === null && rows.every(r => r[5]), "whole cover links are kept without a Syndetics client");
+put("big", many(100, i => i < 96 ? "~9780000000001~~" : ""));
+ok(guardCopy("big", [...many(100, i => i < 96 ? "~9780000000001~~" : ""), ...many(90, i => i < 77 ? "~9780000000001~~" : "", "n")], "cl") === null, "nearly twice the titles with covers on 91% replaces a smaller copy with 96%");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

@@ -3,7 +3,7 @@
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import zlib from "node:zlib";
 const src = fs.readFileSync(new URL("../crawl.mjs", import.meta.url), "utf8");
 const docs = src.slice(src.indexOf("const DOC_VOTES"), src.indexOf("// all: every row gets IMDb"));
-const block = docs + src.slice(src.indexOf("const digits = v =>"), src.indexOf("// ---- keep the better copy")).replaceAll("import.meta.url", "BASE");
+const block = "const isReader = id => id.includes(\".\");" + docs + src.slice(src.indexOf("const digits = v =>"), src.indexOf("// ---- keep the better copy")).replaceAll("import.meta.url", "BASE");
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "mir-")); fs.mkdirSync(path.join(OUT, "snap")); fs.mkdirSync(path.join(OUT, "seed/tags"), { recursive: true });
 const index = { a: {}, b: {} }, writeAtomic = (p, d) => fs.writeFileSync(p, d);
 const { repairMirror, dropFalseDocs } = new Function("fs", "path", "zlib", "OUT", "DRY", "index", "log", "writeAtomic", "BASE", block.replace("function isbn10ok", "function isbn10ok") + (block.includes("function isbn10ok") ? "" : src.match(/function isbn10ok.*\n/)[0]) + "; return { repairMirror, dropFalseDocs };")

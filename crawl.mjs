@@ -689,6 +689,7 @@ const noShelf = rows => rows.length > 50 && !rows.some(r => r[6]);
 // a published mirror copy whose titles lost their covers or genre tags gets them back from the seed now, not at its
 // next refresh (Chicago waited 17 days for its 1,079 foreign films), and says so when it has no shelf status
 function repairMirror(bc, G) {
+  if (isReader(bc)) return 0;      // an old id of a library we read: its copy is taken as it is
   const seed = seedCovers(bc), tags = seedTags(bc), file = path.join(OUT, "snap", bc + ".json.gz");
   if (DRY || !fs.existsSync(file)) return 0;
   const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
@@ -756,7 +757,10 @@ function publishMirror(bc, rows, when = Date.now()) {
   for (const r of old?.rows || []) { const c = shortCover(r[5], sc); if (c) oldCovers.set(r[0], c); }
   // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
   const strip = m.strip ? new RegExp(m.strip) : null;
-  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = seed?.c?.[id] || shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
+  // own: the same library under an old id of ours (it switched Encore off, its classic catalog is read now:
+  // nomad-library #29), so its rows, covers and record links are taken as they are
+  const own = isReader(bc);
+  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; if (!own) x[5] = seed?.c?.[id] || shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
   // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
   // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
   // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.
@@ -772,7 +776,7 @@ function publishMirror(bc, rows, when = Date.now()) {
   dropFalseDocs(out, imdbGenres);
   if (!DRY && guardCopy(bc, out, sc, { old })) return false;
   const now = when;
-  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])}${noShelf(out) ? ',"na":1' : ""},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
+  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])}${noShelf(out) ? ',"na":1' : ""}${own ? `,"rec":${JSON.stringify(index[m.reader]?.rec || "")},"sys":${JSON.stringify(m.reader.split(".")[0])}` : ""},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (DRY) { writeAtomic(path.join(OUT, "dry", bc + ".json.gz"), gz); return; }
   writeAtomic(file, gz);

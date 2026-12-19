@@ -456,5 +456,40 @@
   "url": "https://search.tbpl.ca/iii/encore/",
   "prefix": "S219C",
   "strip": "^b"
+ },
+ "encore.catalog.npl.org": {
+  "reader": "sierra.catalog.npl.org",
+  "url": "https://catalog.npl.org/search/X",
+  "prefix": ""
+ },
+ "encore.cat.danburylibrary.org": {
+  "reader": "sierra.cat.danburylibrary.org",
+  "url": "https://cat.danburylibrary.org/search/X",
+  "prefix": ""
+ },
+ "encore.catalog.collierlibrary.org": {
+  "reader": "sierra.catalog.collierlibrary.org",
+  "url": "https://catalog.collierlibrary.org/search/X",
+  "prefix": ""
+ },
+ "encore.catalog.sewanee.edu": {
+  "reader": "sierra.catalog.sewanee.edu",
+  "url": "https://catalog.sewanee.edu/search/X",
+  "prefix": ""
+ },
+ "encore.riopl.ci.rio-rancho.nm.us": {
+  "reader": "sierra.riopl.ci.rio-rancho.nm.us",
+  "url": "https://riopl.ci.rio-rancho.nm.us/search/X",
+  "prefix": ""
+ },
+ "encore.catalog.lioninc.org": {
+  "reader": "sierra.catalog.lioninc.org",
+  "url": "https://catalog.lioninc.org/search/X",
+  "prefix": ""
+ },
+ "encore.web-iii.yolocounty.org": {
+  "reader": "sierra.web-iii.yolocounty.org",
+  "url": "https://web-iii.yolocounty.org/search/X",
+  "prefix": ""
  }
 }

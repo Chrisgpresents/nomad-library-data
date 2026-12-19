@@ -51,3 +51,18 @@ test("a slice fills the other libraries from the newer copy and asks their catal
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+test("a library that switched Encore off gets its shelf from its classic catalog, under the id visitors already saved (nomad-library #29)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "enc-")), snap = path.join(dir, "out/snap"), now = Date.now(); fs.mkdirSync(snap, { recursive: true });
+  const id = "sierra.catalog.npl.org", rec = "https://catalog.npl.org/record={id}", mine = base.map(r => [...r.slice(0, 5), "https://secure.syndetics.com/index.aspx?isbn=9780000000001/MC.GIF&client=npl", ...r.slice(6)]);
+  fs.writeFileSync(path.join(snap, id + ".json.gz"), zlib.gzipSync(JSON.stringify({ ver: now, finished: now, total: 2000, sc: "", rec, sys: "sierra", rows: mine })));
+  fs.writeFileSync(path.join(snap, "index.json"), JSON.stringify({ [id]: { name: "Newark", rec, sys: "sierra", url: "https://catalog.npl.org/search/X", finished: now, total: 2000 } }));
+  const site = http.createServer((q, s) => { s.writeHead(200, { "content-type": "application/json" }); s.end(q.url === "/api/want" ? '{"wanted":[["encore.catalog.npl.org","Newark Public Library",1,"https://catalog.npl.org/iii/encore/"]]}' : "{}"); }).listen(0);
+  await new Promise(r => site.on("listening", r));
+  const log = await new Promise(done => { let o = ""; const p = spawn(process.execPath, [fileURLToPath(new URL("../crawl.mjs", import.meta.url)), "--out", path.join(dir, "out"), "--state", path.join(dir, "state")],
+    { env: { ...process.env, SITE_BASE: `http://127.0.0.1:${site.address().port}`, GW_BURST: "0" } }); p.stdout.on("data", x => o += x); p.stderr.on("data", x => o += x); p.on("close", c => done(`${o}\nexit ${c}`)); });
+  site.close();
+  assert.match(log, /exit 0/); assert.match(log, /, 0 to work on/);
+  const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(snap, "encore.catalog.npl.org.json.gz"))));
+  assert.equal(d.rec, rec); assert.equal(d.rows.length, 2000); assert.equal(d.rows[0][0], "k0"); assert.equal(d.rows[0][5], mine[0][5]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -229,7 +229,7 @@ async function publicFetch(url, init = {}) {
   for (let hop = 0; hop < 8; hop++) {
     await assertPublic(cur);
     const r = await fetch(cur, { ...init, redirect: "manual" });
-    if (init.redirect === "manual" || r.status < 300 || r.status >= 400 || !r.headers.get("location")) return r;
+    if (init.redirect === "manual" || r.status < 300 || r.status >= 400 || !r.headers.get("location")) { r.hops = hop; return r; }   // polite.mjs counts every hop as a request
     cur = new URL(r.headers.get("location"), cur).href;
     if (r.status === 303 || ((r.status === 301 || r.status === 302) && init.method && init.method !== "GET" && init.method !== "HEAD")) init = { ...init, method: "GET", body: undefined };
   }
@@ -1017,7 +1017,7 @@ if (bursting) {
 }
 for (const s of waiting) status.libraries[s] = { ...status.libraries[s], state: "waiting after failures" };
 writeStatus(failed);
-log(`summary: ${doneCount} copied, ${failed} failed, ${paused ? "paused (time or burst budget)" : "queue finished"}, ${stats.pages} pages in ${((Date.now() - T0) / 6e4).toFixed(1)} min, ${stats.retries} retries, ${stats.http429} x 429, ${stats.http403} x 403, ${stats.http5xx} x 5xx, ${stats.timeouts} timeouts`);
+log(`summary: ${doneCount} copied, ${failed} failed, ${paused ? "paused (time or burst budget)" : "queue finished"}, ${stats.pages} pages in ${((Date.now() - T0) / 6e4).toFixed(1)} min, ${stats.retries} retries, ${stats.http429} x 429, ${stats.http403} x 403, ${stats.http5xx} x 5xx, ${stats.timeouts} timeouts, ${stats.requests} requests (${stats.redirects || 0} of them redirects)`);
 // 5 = the gateway blocked us (stop this run), 6 = some libraries failed (normal: each waits out a backoff and is
 // retried), 4 = the want list could not be read. Only 4 and crashes mean the copier itself is broken.
 // a block no longer ends the run: the next slice skips the gateway for GATEWAY_PAUSE_MS and keeps copying readers

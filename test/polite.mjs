@@ -184,3 +184,33 @@ test("rules addressed to us can close one part of a catalog", async () => {
   assert.equal(allowedBy(mine, "/search?sort=new"), false);
   assert.equal(allowedBy(undefined, "/anything"), true);
 });
+
+test("the clock survives into the next slice: a catalog that asks for 180 s still gets them", async () => {
+  const w = world({ robots: () => res(200, "User-agent: *\nCrawl-delay: 180\n", { "content-type": "text/plain" }) });
+  await w.get("slow.lib.org", "/1"); w.p.summary();
+  w.t += 20e3; w.p = w.make();                       // the next slice starts 20 s later
+  await w.get("slow.lib.org", "/2");
+  assert.ok(gaps(w.calls)[0] >= 180e3, `${gaps(w.calls)[0]} ms`);
+});
+
+test("a request that was only planned does not block the next slice", async () => {
+  const w = world({ robots: () => res(200, "User-agent: *\nCrawl-delay: 180\n", { "content-type": "text/plain" }) });
+  await w.get("slow.lib.org", "/1");
+  for (let i = 2; i < 9; i++) w.get("slow.lib.org", "/" + i).catch(() => {});   // booked up to 20 minutes ahead, never made
+  const saved = JSON.parse(fs.readFileSync(w.file, "utf8"));
+  assert.ok((saved.next["h:slow.lib.org"] || 0) <= w.t + 180e3);
+});
+
+test("a redirect is a request too", async () => {
+  const w = world({ answer: (u, n) => n === 1 ? Object.assign(res(200), { hops: 2 }) : res(200) });
+  await w.get("a.lib.org", "/1"); await w.get("a.lib.org", "/2");
+  assert.ok(gaps(w.calls)[0] >= 15000, "two hops and the request itself: 3 x 5 s");
+});
+
+test("requests per server are counted for the day", async () => {
+  const w = world();
+  await Promise.all(Array.from({ length: 40 }, (_, i) => w.get((i % 2 ? "a" : "b") + ".sharedcat.org", "/" + i)));
+  const a = w.p.summary().asked;
+  assert.deepEqual(a.most["sharedcat.org"][0], 42, "40 pages and 2 robots.txt");
+  assert.ok(a.busiestMinute <= 31 && a.busiestMinute >= 10, String(a.busiestMinute));
+});

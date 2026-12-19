@@ -11,7 +11,10 @@
 //  - a refusal (429, 503 with Retry-After, or a 403 after the catalog had been answering) stops every address on that
 //    server for 6 h, doubling to 48 h, or longer if Retry-After says so. No retry;
 //  - a server error or timeout gets one retry 20 s later; 3 failed requests in a row rest that address 1 h, doubling to 48 h;
-//  - rests are saved in the state folder (polite.json), so the next 15 minute slice can't forget them.
+//  - rests are saved in the state folder (polite.json), so the next 15 minute slice can't forget them, and so is when
+//    each address may be asked again (12.19.26: a catalog that asks for 180 s could be asked again 20 s into a new slice);
+//  - every redirect a catalog answers with counts as a request of its own on its clocks (12.19.26);
+//  - requests per shared server, and the busiest minute, are counted per day and published in status.json ("asked").
 import fs from "node:fs";
 
 const H = 36e5, MAX_REST = 48 * H;
@@ -79,10 +82,10 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
   const RETRY_WAIT = num(env.POLITE_RETRY_SEC, 20) * 1e3, MAX_DELAY = num(env.MAX_CRAWL_DELAY_SEC, 180);
   const REFUSED = num(env.REST_REFUSED_HOURS, 6) * H, TROUBLE = num(env.REST_TROUBLE_HOURS, 1) * H, TROUBLE_AFTER = 3;
   const bump = k => { stats[k] = (stats[k] || 0) + 1; };
-  let S = null;
-  const load = () => { if (!S) { try { S = JSON.parse(fs.readFileSync(file, "utf8")); } catch { S = {}; } S.servers ||= {}; S.robots ||= {}; } return S; };
-  const save = () => { try { if (file) fs.writeFileSync(file, JSON.stringify(S)); } catch {} };
   const next = new Map(), keyCache = new Map(), answered = new Set(), fails = new Map(), robotsBusy = new Map();
+  let S = null, savedAt = 0;
+  const load = () => { if (!S) { try { S = JSON.parse(fs.readFileSync(file, "utf8")); } catch { S = {}; } S.servers ||= {}; S.robots ||= {}; S.next ||= {}; for (const [k, t] of Object.entries(S.next)) { if (t > now()) next.set(k, t); else delete S.next[k]; } } return S; };
+  const save = () => { try { if (file) fs.writeFileSync(file, JSON.stringify(S)); } catch {} };
   const keys = host => {
     if (!keyCache.has(host)) keyCache.set(host, (async () => {
       const ks = ["h:" + host], par = parentKey(host);
@@ -94,6 +97,18 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
   };
   const restingError = s => Object.assign(new Error(`catalog server resting until ${new Date(s.hold).toISOString()} (${s.why})`), { permanent: true, resting: true });
   const gap = (k, host, f) => k.startsWith("h:") ? Math.max(LIB * f, Math.min(load().robots[host]?.delay || 0, MAX_DELAY) * 1e3) : SRV * f;
+  // a request is really going out now: remember it for the next slice, and count it for the day's tally
+  const minute = new Map();
+  function asked(ks, host, n = 1) {
+    const t = now(), f = quietAt(host, t) ? 1 : DAY, day = new Date(t).toISOString().slice(0, 10), k = ks.find(k => k.startsWith("d:")) || ks[0];
+    for (const k of ks) S.next[k] = Math.max(S.next[k] || 0, t + n * gap(k, host, f));
+    if (S.tally?.day !== day) S.tally = { day, n: {}, before: S.tally ? { day: S.tally.day, ...top(S.tally.n) } : undefined };
+    const m = (minute.get(k) || []).filter(x => x > t - 6e4); for (let i = 0; i < n; i++) m.push(t); minute.set(k, m);
+    const c = (S.tally.n[k.slice(2)] ||= [0, 0]); c[0] += n; c[1] = Math.max(c[1], m.length);
+    if (t - savedAt > 3e4) { savedAt = t; save(); }
+  }
+  const top = n => { const a = Object.entries(n).sort((x, y) => y[1][0] - x[1][0]);
+    return { servers: a.length, requests: a.reduce((s, x) => s + x[1][0], 0), busiestMinute: Math.max(0, ...a.map(x => x[1][1])), most: Object.fromEntries(a.slice(0, 15)) }; };
   // book the next free moment on every clock this address shares; booking is one at a time, waiting is not
   let booking = Promise.resolve();
   async function turn(host, ks, wait = 0) {
@@ -109,6 +124,7 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
     booking = mine.catch(() => {});
     const at = await mine;
     if (at > now()) await sleep(at - now());
+    asked(ks, host);
   }
   function rest(ks, host, why, base, least = 0) {
     const t = now(), n = Math.max(0, ...ks.map(k => load().servers[k]?.strikes || 0)) + 1;
@@ -154,6 +170,11 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
       catch (e) { if (e.permanent) throw e; if (e.name === "TimeoutError" || e.name === "AbortError") bump("timeouts"); err = e; }
       const t1 = now(), d = t1 - t0;
       next.set(ks[0], Math.max(next.get(ks[0]) || 0, t1 + Math.min(d, 30e3)));   // never ask faster than it answers
+      if (r?.hops) {   // the catalog sent us on: those were requests too, so its clocks move on by as many
+        const f = quietAt(host, t1) ? 1 : DAY;
+        for (const k of ks) next.set(k, Math.max(next.get(k) || 0, t1) + r.hops * gap(k, host, f));
+        asked(ks, host, r.hops); stats.requests += r.hops; stats.redirects = (stats.redirects || 0) + r.hops;
+      }
       if (r) {
         if (r.ok || (init.redirect === "manual" && r.status >= 300 && r.status < 400)) { good(host, ks); return r; }
         const ra = retryAfterMs(r, t1);
@@ -183,7 +204,8 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
     const seen = new Map();
     for (const [k, s] of Object.entries(load().servers)) if (s.hold > t && !k.startsWith("i:")) seen.set(k.slice(2), { server: k.slice(2), until: new Date(s.hold).toISOString(), why: s.why, rests: s.strikes });
     const rb = Object.entries(S.robots);
-    return { libGapSec: LIB / 1e3, serverGapSec: SRV / 1e3, dayFactor: DAY, resting: [...seen.values()],
+    if (S.tally) save();
+    return { asked: S.tally ? { day: S.tally.day, ...top(S.tally.n), before: S.tally.before } : undefined, libGapSec: LIB / 1e3, serverGapSec: SRV / 1e3, dayFactor: DAY, resting: [...seen.values()],
       crawlDelay: Object.fromEntries(rb.filter(([, v]) => v.delay > LIB / 1e3).map(([h, v]) => [h, v.delay])), robotsDisallowAll: rb.filter(([, v]) => v.all && !v.mine).map(([h]) => h),
       askedUsToStop: rb.filter(([, v]) => v.mine && !allowedBy(v.mine, "/")).map(([h]) => h) };
   }

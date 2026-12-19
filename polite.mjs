@@ -31,7 +31,7 @@ export function parentKey(host) {
 }
 
 const ZONES = [
-  [/\.au$|\.ap\.iiivega\.com$|\.spydus\.com$/, "Australia/Sydney"], [/\.nz$/, "Pacific/Auckland"], [/\.(uk|ie)$/, "Europe/London"],
+  [/\.au$|\.ap\.iiivega\.com$|\.spydus\.com$/, "Australia/Sydney"], [/\.nz$/, "Pacific/Auckland"], [/\.(uk|ie)$|\.culturalservices\.net$/, "Europe/London"],
   [/\.(de|se|hu|nl|be|fr|it|es|dk|no|fi|at|ch|pl|cz)$/, "Europe/Berlin"], [/\.za$/, "Africa/Johannesburg"], [/\.(ph|my|sg|hk)$/, "Asia/Manila"],
 ];
 export const zoneOf = host => (ZONES.find(([re]) => re.test(host)) || [0, "America/New_York"])[1];
@@ -161,7 +161,10 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
         const r = await F(origin + "/robots.txt", { signal: AbortSignal.timeout(15e3) });
         got = r.status === 200 && /text\/plain/i.test(r.headers?.get?.("content-type") || "text/plain") ? parseRobots(await r.text()) : r.status < 500 ? { delay: 0, all: false } : { fail: 1 };
       } catch {}
-      S.robots[host] = { at: now(), ...got }; save();
+      S.robots[host] = { at: now(), ...got };
+      // the delay it asks for starts now: the first page used to follow its robots.txt after 5 s (found by horizonends, #6)
+      if (got.delay) { const k = "h:" + host, at = now() + Math.min(got.delay, MAX_DELAY) * 1e3; next.set(k, Math.max(next.get(k) || 0, at)); S.next[k] = Math.max(S.next[k] || 0, at); }
+      save();
       if (got.delay > LIB / 1e3) log(`${host}: robots.txt asks for ${got.delay} s between requests${got.delay > MAX_DELAY ? ` (using ${MAX_DELAY})` : ""}`);
     })().finally(() => robotsBusy.delete(host)));
     await robotsBusy.get(host);

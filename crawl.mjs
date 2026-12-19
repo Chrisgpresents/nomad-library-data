@@ -80,7 +80,7 @@ const norm = t => String(t || "").toLowerCase().trim().replace(/\s*[:(\[].*$/, "
   .replace(/[^a-z0-9 ]+/g, " ").replace(ART, "").replace(/\s+/g, " ").trim();
 const normFull = t => String(t || "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/&/g, " and ")
   .replace(/[^a-z0-9 ]+/g, " ").replace(ART, "").replace(/\s+/g, " ").trim();
-const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
+const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|staffel\s+\d|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
 
 function pick(c, disc, tv) {
   if (!c?.length) return null;
@@ -326,7 +326,7 @@ function shapeReader(x) {
   x = { ...x, title: plain(x.title), sub: plain(x.sub) };      // some catalogs send "&#x59EB;" inside their titles
   const subj = String(x.subj || "").toLowerCase(), genres = [];
   for (const [needle, g] of GENRES) if (subj.includes(needle) && !genres.includes(g)) genres.push(g);
-  const tv = /television|season \d|complete (series|season)|\bseason\b/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
+  const tv = /television|season \d|complete (series|season)|\bseason\b|\bstaffel\s+\d/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
   let plat = "";
   if (x.f === "g") { const hay = [x.title, x.sub, x.plat].join(" "); for (const [re, p] of PLATFORMS) if (re.test(hay)) { plat = p; break; } if (!plat && PLAT_NAMES.has(x.plat)) plat = x.plat; }
   if (x.f === "b" && is4K(x)) plat = "4K";
@@ -380,6 +380,7 @@ async function crawlReader(id, st) {
       for (let i = 0; i < todo.length; i += P) {
         if (Date.now() > DEADLINE) { saveState(st); return { result: "paused" }; }
         const batch = todo.slice(i, i + P);
+        const before = st.rows.length;
         const got = await Promise.allSettled(batch.map(n => R.page(lib, t, n, ctx)));
         got.forEach((g, k) => {
           if (g.status !== "fulfilled") { log(`  ${id} ${t.key} page ${batch[k]}: ${g.reason?.message}`); return; }
@@ -387,6 +388,8 @@ async function crawlReader(id, st) {
           for (const x of g.value) if (x?.id && x.title && !st.ids.has(String(x.id))) { st.ids.add(String(x.id)); st.rows.push(shapeReader({ ...x, f: x.f || t.f })); }
           done.add(batch[k]); stats.pages++;
         });
+        // Arena copies can span days. Use the site's existing [time, row count] batches for "as of".
+        if (st.sys === "axiell" && st.rows.length > before) (st.adds ||= []).push([Date.now(), st.rows.length - before]);
         // the catalog has stopped listing (Encore lost our search): the other pages would be empty too, so none is asked
         const over = got.find(g => g.status === "rejected" && g.reason?.over);
         if (over) return { result: "failed", error: over.reason.message };
@@ -626,12 +629,28 @@ const nameField = n => n && !/^[a-z0-9.-]+\.[a-z]{2,}(_.*)?$/i.test(n) ? `,"name
 // thrown away 10 times at 18% (12.19.26).
 const NOT_ENGLISH = /^open\.|\.biblio\.|\.lmscloud\.net(_.*)?$|\.(de|at|ch|li|es|cat|fr|it|nl|be|se|no|dk|fi|is|ee|lv|lt|pl|cz|sk|hu|pt|jp|gr|qc\.ca)(_.*)?$/;
 const ratedFloor = slug => NOT_ENGLISH.test(slug) ? 0.12 : 0.25;
+// Arena loads jackets in a temporary Wicket session. Reuse the nationwide shelf's covers by IMDb id.
+let shelfCovers;
+async function attachShelfCovers(rows) {
+  if (!rows.some(r => !r[5] && r[13])) return;
+  shelfCovers ||= (async () => {
+    try {
+      const r = await fetch(`${SITE}/shelf.json`, { signal: AbortSignal.timeout(15e3) });
+      if (r.ok) return new Map((await r.json()).rows.filter(x => x[13] && /^https:\/\//.test(x[5])).map(x => [x[13], x[5]]));
+    } catch {}
+    return new Map();
+  })();
+  const covers = await shelfCovers;
+  for (const r of rows) if (!r[5] && r[13]) r[5] = covers.get(r[13]) || "";
+}
+
 async function finishLibrary(slug, st, name, index) {
   const rows = st.rows, fake = dropFalseGames(rows);
   if (fake) log(`  ${slug}: ${fake} books listed as games were left out`);
   const films = rows.filter(r => r[3] !== "g").length;
   const degraded = await attachRatings(rows);
   await attachGenres(rows, isReader(slug));
+  if (st.sys === "axiell") await attachShelfCovers(rows);
   const problems = validate(rows, st, index[slug]);
   if (films >= 500) {
     const rated = rows.filter(r => r[3] !== "g" && r[11]).length;
@@ -646,7 +665,8 @@ async function finishLibrary(slug, st, name, index) {
   // na: this catalog reports no shelf status at all (e.g. older LS2 PAC), so the page must not call everything checked out
   const na = st.rec && noShelf(rows);
   const extra = st.rec ? `,"rec":${JSON.stringify(st.rec)},"sys":${JSON.stringify(st.sys || "")}${na ? ',"na":1' : ""}` : "";
-  const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra}${st.rec ? nameField((name === slug || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) && st.libName ? tidyName(st.libName) : name) : ""},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
+  const dates = st.adds ? `,"full":${st.startedAt},"adds":${JSON.stringify(st.adds)}` : "";
+  const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra}${dates}${st.rec ? nameField((name === slug || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) && st.libName ? tidyName(st.libName) : name) : ""},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (!DRY) {
     writeAtomic(path.join(OUT, "snap", slug + ".json.gz"), gz);
@@ -926,7 +946,8 @@ for (const slug of candidates) {
   const idx = index[slug];
   // reader copies are cheap (a few dozen requests) and carry the shelf status the movie page shows, so they refresh every 2 days
   // Evergreen copies are slow by design (issue #74), so they refresh weekly, not every 2 days
-  const stale = !isReader(slug) ? STALE_MS : slug.startsWith("evergreen.") ? 7 * 864e5 : +(process.env.READER_STALE_DAYS || 2) * 864e5;
+  // Arena catalogs ask for 60 s between requests and need one per disc (Freiburg: about 97 hours), so they refresh monthly
+  const stale = !isReader(slug) ? STALE_MS : slug.startsWith("evergreen.") ? 7 * 864e5 : slug.startsWith("axiell.") ? 30 * 864e5 : +(process.env.READER_STALE_DAYS || 2) * 864e5;
   const full = idx?.full || idx?.finished || 0;
   // a BiblioCommons copy gets its new arrivals daily (cheap) and a full re-copy every STALE_DAYS (shelf status, removals)
   const last = idx ? idx.topped || idx.finished : 0;

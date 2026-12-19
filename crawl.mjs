@@ -980,6 +980,8 @@ if (asleep || restingLibs) log(`${asleep} refreshes wait for their catalog's nig
 let mirroredNow = 0;
 if (!ONLY) for (const [bc, m] of Object.entries(MIRRORS)) {
   const src = index[m.reader];
+  // ten libraries that switched before status.json said so ("via") looked as if they were still frozen (12.19.26)
+  if (index[bc]?.src === m.reader && status.libraries[bc]?.via !== m.reader) status.libraries[bc] = { state: "copied", finished: index[bc].finished, total: index[bc].total, name: index[bc].name, via: m.reader };
   if (!src || !(index[bc] || names.has(bc)) || (index[bc]?.src === m.reader && index[bc].finished >= src.finished) ||
     (status.mirrors?.[bc]?.state === "refused" && status.mirrors[bc].reader === m.reader && status.mirrors[bc].copy >= src.finished)) continue;
   try { publishMirror(bc, JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", m.reader + ".json.gz")))).rows, src.finished) && mirroredNow++; }

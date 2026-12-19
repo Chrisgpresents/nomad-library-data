@@ -252,3 +252,30 @@ test("only one type for every kind of video: titles whose copies say DVD or Blu-
   assert.deepEqual(plan.map((t) => [t.f, t.count, t.parts[0].m, t.parts[0].mixed]), [["d", 5, "g", 1]]);
   assert.deepEqual((await R.page(lib, plan[0], 1, ctx)).map((r) => [r.id, r.f, r.title, r.avail]), [["b1000001", "d", "Zootopia 2", 1], ["b1000002", "b", "The Batman", 1], ["b1000005", "d", "Umma", 1]]);
 });
+
+test("Jefferson County, CO: a menu named F holds the m= codes; Richmond, BC: 'Movies and TV' is every kind of video", async () => {
+  const R = await load();
+  const form = `<html><title>J</title><select id="F" name="F" size="5"><option value="a">Book</option><option value="r">Blu-Ray</option><option value="u">Downloadable video</option><option value="w">DVD</option></select></html>`;
+  const ctx = webpac(form, (m) => m === "w" ? { total: 60, row: (i) => cinRow(i, "b" + (2000000 + i), "T " + i) } : m === "r" ? { total: 2, row: (i) => cinRow(i, "b" + (3000000 + i), "B " + i) } : null);
+  const plan = await R.plan(R.libFromUrl("https://sable.jefferson.lib.co.us"), ctx);
+  assert.deepEqual(plan.map((t) => [t.f, t.count, t.parts[0].m]), [["b", 2, "r"], ["d", 60, "w"]]);
+  assert.ok(!ctx.calls.some((c) => /[&?]F=/.test(c)), "F= is never sent");
+  const rich = webpac(menu([["a", "Book"], ["g", "Movies and TV"], ["m", "Video Game"], ["x", "eVideo"]]), (m) => m === "g" ? { total: 2, row: (i) => i === 1 ? cinRow(1, "b1000001", "Heat") : cinRow(2, "b1000002", "A hoopla film", { call: "", media: "Film" , loc: "Online"}) } : null);
+  const lib = R.libFromUrl("https://sierra.yourlibrary.ca"), p = await R.plan(lib, rich);
+  assert.deepEqual(p.map((t) => [t.f, t.parts[0].m, t.parts[0].mixed]), [["d", "g", 1]]);
+  assert.deepEqual((await R.page(lib, p[0], 1, rich)).map((r) => r.id), ["b1000001"], "a streaming title is no disc");
+});
+
+test("Cambridge, ON: the menu's DVD type answers picture books, the discs are under Video", async () => {
+  const R = await load();
+  const row = (i, id, title, alt) => `<tr class="briefCitRow"><td><a name='anchor_${i}'></a><a href="/search/X*/requestbrowse~${id}&FF=X*">hold</a><img src="https://secure.syndetics.com/index.aspx?isbn=9781510784048/sc.gif&client=clibp" alt="book jacket">
+<a href="/search/X/frameset&FF=X*&${i}">${title}</a><br>2027<br><img src="/screens/x.gif" alt="${alt}"></td></tr>`;
+  const ctx = webpac(menu([["a", "Book"], ["f", "DVD"], ["g", "Video"]]), (m) => m === "f" ? { total: 60, row: (i) => row(i, "b" + (1800000 + i), "Picture story " + i, "CHILDREN'S PICTURE BOOK") }
+    : m === "g" ? { total: 55, row: (i) => row(i, "b" + (1900000 + i), "Film " + i + " [dvd] / Director", "") } : null);
+  const lib = R.libFromUrl("https://search.ideaexchange.org"), plan = await R.plan(lib, ctx);
+  assert.deepEqual(plan.map((t) => [t.f, t.count, t.parts.map((p) => [p.m, p.mixed])]), [["d", 55, [["g", 1]]]]);
+  assert.equal((await R.page(lib, plan[0], 1, ctx)).length, 50);
+  // a real DVD list whose rows only carry a book jacket picture is left as it is
+  const plain = webpac(menu([["f", "DVD"], ["g", "Video"]]), (m) => m === "f" ? { total: 60, row: (i) => row(i, "b" + (1800000 + i), "Film " + i, "") } : null);
+  assert.deepEqual((await R.plan(R.libFromUrl("https://other.example.org"), plain)).map((t) => [t.count, t.parts[0].m, t.parts[0].mixed]), [[60, "f", undefined]]);
+});

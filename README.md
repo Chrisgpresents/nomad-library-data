@@ -47,6 +47,12 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
 - Not mirrored yet: member libraries of CCS (Illinois) that BiblioCommons shows scoped to one library (their scoped
   copies side by side made the CCS server answer HTTP 500, so they wait), libraries on Horizon or old Symphony WebCat
   (no reader), and about 60 whose own catalog is not public.
+- **12.19.26, the 16 other CCS members stay on their old copies.** The shared copy we hold lists all 108,160 CCS titles in every
+  scope and no shelf status. Their own lists are 5,600 to 30,600 titles, so filling them from it would show 78,000 to 103,000
+  titles each library does not list as its own. Evanston, Morton Grove and Palatine are different: BiblioCommons itself
+  showed the whole shared catalog there.
+- **No mirror (12.19.26):** Washington County, OR checks for a browser, which is a no. Beverly Hills' classic search takes neither
+  `*` nor a type, so its discs can't be listed.
 - Live: bclsnj (Burlington County, Polaris, 31,784 titles vs 28,874 from BiblioCommons, shelf status from "System Availability").
 
 - **Covers (12.18.26 audit of all 2,460 copies):** a mirror's titles keep the cover BiblioCommons gave them

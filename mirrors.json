@@ -246,15 +246,9 @@
   "strip": "^b"
  },
  "dpl": {
-  "reader": "sierra.catalog.deschuteslibrary.org",
-  "url": "https://catalog.deschuteslibrary.org/",
+  "reader": "sierra.catalog.dpls.lib.or.us",
+  "url": "https://catalog.dpls.lib.or.us/",
   "prefix": "S94C",
-  "strip": "^b"
- },
- "beverlyhills": {
-  "reader": "sierra.m.bhpl.org",
-  "url": "https://m.bhpl.org/",
-  "prefix": "S230C",
   "strip": "^b"
  },
  "chpl": {
@@ -277,7 +271,7 @@
  },
  "jeffcolibrary": {
   "reader": "sierra.sable.jefferson.lib.co.us",
-  "url": "http://sable.jefferson.lib.co.us",
+  "url": "https://sable.jefferson.lib.co.us",
   "prefix": "S132C",
   "strip": "^b"
  },
@@ -394,11 +388,6 @@
   "url": "https://search.ideaexchange.org",
   "prefix": "S207C",
   "strip": "^b"
- },
- "wccls": {
-  "reader": "polaris.catalog.wccls.org",
-  "url": "https://catalog.wccls.org/polaris/",
-  "prefix": "S143C"
  },
  "sno-isle": {
   "reader": "polaris.pac.sno-isle.org",

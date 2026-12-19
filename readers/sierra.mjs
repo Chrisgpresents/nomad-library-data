@@ -40,6 +40,9 @@ async function getText(ctx, url) {
 }
 
 // ---- formats: the library's own material type codes, read from the m= menu of the Advanced Keyword form
+// catalogs whose search form shows no type menu but whose searches take the m= codes all the same, as their own lists show
+// them: Las Vegas-Clark County (12.19.26: m=g is 44,245 titles, every one with the "DVDS" picture)
+const NO_MENU = { "ilsdb.lvccld.org": '<select name="m"><option value="g">DVD</option></select>' };
 const FORM = new Map();
 async function form(lib, ctx) {
   if (FORM.has(lib.id)) return FORM.get(lib.id);
@@ -47,7 +50,8 @@ async function form(lib, ctx) {
   let sel = t.match(/<select[^>]*\bname="?m"?[\s>][\s\S]*?<\/select>/i)?.[0] || "", menu = "";
   // some libraries put their disc types in another menu (Pima County: f=, "p" = DVD). measure() checks it is obeyed.
   if (!sel) for (const m of t.matchAll(/<select[^>]*\bname="?(\w+)"?[\s>][\s\S]*?<\/select>/gi))
-    if (!/^(searchscope|l|sort\w*|fieldLimit\d|boolean\d)$/i.test(m[1]) && [...m[0].matchAll(/<option[^>]*>([^<]*)/gi)].some((o) => kind(dec(o[1])) === "d")) { sel = m[0]; menu = m[1] + "="; break; }
+    if (!/^(searchscope|l|sort\w*|fieldLimit\d|boolean\d)$/i.test(m[1]) && [...m[0].matchAll(/<option[^>]*>([^<]*)/gi)].some((o) => kind(dec(o[1])) === "d")) { sel = m[0]; menu = m[1] === "F" ? "" : m[1] + "="; break; }   // a menu named "F" belongs to the limit form: searches take the same codes as m= and ignore F= (Jefferson County, CO)
+  if (!sel && NO_MENU[lib.host]) { sel = NO_MENU[lib.host]; menu = ""; }
   if (!sel) { const e = new Error("sierra: no material type menu on /search/X (not a classic WebPAC, or a bot wall)"); e.permanent = /<html/i.test(t); throw e; }
   const opts = [...sel.matchAll(/<option[^>]*value="?([^">]*)"?[^>]*>([^<]*)/gi)].map((m) => ({ v: m[1].trim(), l: dec(m[2]) })).filter((o) => o.v && o.v !== "-");
   const out = { b: [], d: [], g: [], labels: opts, title: dec(t.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "") };
@@ -58,7 +62,7 @@ async function form(lib, ctx) {
   FORM.set(lib.id, out);
   return out;
 }
-const ANY_VIDEO = /^(videos?|movies?|films?|video ?\/ ?(movies?|films?)|(movies?|films?) ?\/ ?videos?|videorecordings?|proj(ected)?\.? ?(medium|media)|visual materials?)$/i;
+const ANY_VIDEO = /^(videos?|movies?|films?|movies? ?(and|&|\/) ?(tv|television)( shows?| series)?|video ?\/ ?(movies?|films?)|(movies?|films?) ?\/ ?videos?|videorecordings?|proj(ected)?\.? ?(medium|media)|visual materials?)$/i;
 // "DVD", "DVDs", "Adult DVD", "Blu Ray", "BLU-RAY", "4K UHD", "Video Game", "VIDEO GAME". Not "E-VIDEO", "Downloadable
 // Video", "VHS", "VIDEO/FILM" (MARINet: local VHS and 16 mm), "Book/DVD", "Audiobook on DVD", "CD-ROM", "Toys".
 export function kind(label) {
@@ -165,8 +169,15 @@ async function measure(lib, m, ctx, da = "", db = "") {
   if (!isList(t)) throw new Error("sierra: the keyword search did not answer a result list (" + t.length + " bytes)");
   const c = totalOf(t);
   const shown = new Set([...t.matchAll(/name=['"]?anchor_(\d+)/gi)].map((x) => x[1])).size || rowsOf(t, "d").length;
+  c.books = booksOnly(t);
   c.per = c.count > shown && shown >= 10 ? shown : DEFAULT_PER;   // a full first page shows the page size
   return c;
+}
+// a menu older than the catalog: at Cambridge, Ontario "DVD" answers 9,722 picture books and the discs are under "Video"
+// (it was read twice in full for nothing). Every title's own type picture says book and none has a sign of a disc.
+export function booksOnly(t) {
+  const b = blocks(t);
+  return b.length >= 5 && b.every((x) => !DISC.test(x)) && b.filter((x) => [...x.matchAll(/<img[^>]*\balt="([^"]*)"/gi)].some((m) => /\bbooks?$/i.test(m[1].trim()))).length >= b.length * 0.6;
 }
 const SLICES = [["", 1979], [1980, 1999], [2000, 2004], [2005, 2009], [2010, 2014], [2015, 2019], [2020, ""]];
 async function slices(lib, m, ctx, lo, hi, out) {
@@ -185,16 +196,22 @@ export async function plan(lib, ctx) {
   const fm = await form(lib, ctx), out = [];
   for (const f of ["b", "d", "g"]) {   // Blu-ray first: the copier keeps the first row it sees for an id
     const parts = [];
-    for (const m of fm[f]) {
-      const c = await measure(lib, m, ctx);
+    let types = fm[f], mixed = f === "d" && fm.mixed;
+    for (let i = 0; i < types.length; i++) {
+      const m = types[i], c = await measure(lib, m, ctx);
       if (!c.count) continue;
+      if (c.books) {
+        ctx.log(`  sierra ${lib.host}: the menu's type ${m} lists books, left out`);
+        if (f === "d" && !mixed) { mixed = true; types = [...types, ...fm.labels.filter((o) => ANY_VIDEO.test(o.l)).map((o) => o.v)]; }
+        continue;
+      }
       if (!capped(c)) { parts.push({ m, count: c.count, per: c.per, pages: Math.ceil(c.count / c.per) }); continue; }
       const sl = [];
       for (const [lo, hi] of SLICES) await slices(lib, m, ctx, lo, hi, sl);
       ctx.log(`  sierra ${lib.host}: m=${m} list stops at ${c.count}; read in ${sl.length} year slices = ${sl.reduce((a, p) => a + p.count, 0)} titles (records with no year are not reachable this way)`);
       parts.push(...sl);
     }
-    if (f === "d" && fm.mixed) for (const p of parts) p.mixed = 1;
+    if (mixed) for (const p of parts) p.mixed = 1;
     if (parts.length) out.push({ f, pages: parts.reduce((a, p) => a + p.pages, 0), count: parts.reduce((a, p) => a + p.count, 0), parts });
   }
   if (!out.length) ctx.log(`  sierra ${lib.host}: no DVD, Blu-ray or game type in the m= menu: ${fm.labels.map((o) => o.v + "=" + o.l).join(", ")}`);

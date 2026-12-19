@@ -395,6 +395,20 @@ async function genreMap() {
   log("::warning::IMDb genre list unavailable; rows keep catalog genres only");
   return (imdbGenres = {});
 }
+// Catalogs give feature films the subject "documentary" for the making-of on the disc (The Lord of the Rings, Modern
+// Family, Borat: nomad-library #56). When IMDb knows the film well and doesn't call it one, the tag goes. A title with a
+// subtitle of its own ("The Return of the King: Beyond the Movie") may be a real one matched to the film, so it stays.
+const DOC_VOTES = 25000, PRESSING = /edition|widescreen|full ?screen|collector|season|series|volume|vol\.|director.?s cut|remaster|restored|deluxe|criterion|blu-?ray|dvd|4k|uhd/i;
+function dropFalseDocs(rows, G) {
+  let n = 0;
+  for (const r of rows) {
+    if (!r[13] || !(r[12] >= DOC_VOTES) || !/\bdocumentary\b/.test(r[8] || "") || (r[2] && !PRESSING.test(r[2]))) continue;
+    const L = G?.[String(r[13]).replace(/^tt0*/, "")];
+    if (!L || L.includes("o")) continue;
+    r[8] = r[8].split(",").filter(g => g !== "documentary").join(","); n++;
+  }
+  return n;
+}
 // all: every row gets IMDb's genres added (catalogs without headings); otherwise only rows with no genres at all
 async function attachGenres(rows, all) {
   const G = await genreMap();
@@ -407,6 +421,7 @@ async function attachGenres(rows, all) {
     for (const g of add) if (!have.includes(g)) have.push(g);
     r[8] = have.slice(0, 5).join(",");
   }
+  dropFalseDocs(rows, G);
 }
 
 // ---- state ------------------------------------------------------------------------------------
@@ -668,11 +683,11 @@ const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(",
 const noShelf = rows => rows.length > 50 && !rows.some(r => r[6]);
 // a published mirror copy whose titles lost their covers or genre tags gets them back from the seed now, not at its
 // next refresh (Chicago waited 17 days for its 1,079 foreign films), and says so when it has no shelf status
-function repairMirror(bc) {
+function repairMirror(bc, G) {
   const seed = seedCovers(bc), tags = seedTags(bc), file = path.join(OUT, "snap", bc + ".json.gz");
   if (DRY || !fs.existsSync(file)) return 0;
   const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
-  let n = 0;
+  let n = 0, tagged = [];
   if (!d.sc && seed?.sc) { d.sc = seed.sc; n++; }
   for (const r of d.rows || []) {
     // the cover BiblioCommons gave a title wins: the catalog's own link is often one that loads nothing (Cincinnati's
@@ -680,8 +695,10 @@ function repairMirror(bc) {
     const want = seed?.c?.[r[0]] || shortCover(r[5], d.sc);
     if (want !== (r[5] || "")) { r[5] = want; n++; }
     const t = tags?.[r[0]], g = t ? mergeTags(r[8], t) : r[8];
-    if (g !== r[8]) { r[8] = g; n++; }
+    if (g !== r[8]) { tagged.push([r, r[8]]); r[8] = g; }
   }
+  dropFalseDocs(d.rows || [], G);
+  n += tagged.filter(([r, was]) => r[8] !== was).length;
   if (!d.na && noShelf(d.rows || [])) { d.na = 1; n++; }
   if (!n) return 0;
   d.ver = Date.now();   // visitors who have the old copy on their device get the repaired one; "finished" still says when the catalog was read
@@ -747,6 +764,7 @@ function publishMirror(bc, rows, when = Date.now()) {
     }
     (status.mirrors ||= {})[bc] = { state: "proven", reader: m.reader, kept: +kept.toFixed(3), size: +size.toFixed(2), at: new Date().toISOString() };
   }
+  dropFalseDocs(out, imdbGenres);
   if (!DRY && guardCopy(bc, out, sc, { old })) return false;
   const now = when;
   const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])}${noShelf(out) ? ',"na":1' : ""},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
@@ -912,7 +930,19 @@ for (const lead of new Set(twinOf.values())) if ([...twinOf].some(([id, l]) => l
   const d = publishedCopy(lead);
   if (d?.rows) try { mirroredNow += await fillTwins(lead, d.rows, index[lead].finished); } catch (e) { log(`::warning::twins of ${lead}: not filled (${cleanError(e.message)})`); }
 }
-for (const bc of Object.keys(MIRRORS)) try { if (repairMirror(bc)) mirroredNow++; } catch (e) { log(`::warning::mirror ${bc}: not repaired (${cleanError(e.message)})`); }
+const G56 = ONLY ? null : await genreMap();
+for (const bc of Object.keys(MIRRORS)) try { if (repairMirror(bc, G56)) mirroredNow++; } catch (e) { log(`::warning::mirror ${bc}: not repaired (${cleanError(e.message)})`); }
+// BiblioCommons copies that are not read any more get the same tidy-up once (index "docs": done)
+if (G56 && Object.keys(G56).length && !DRY) for (const bc of Object.keys(index)) {
+  if (isReader(bc) || MIRRORS[bc] || index[bc].docs) continue;
+  const d = publishedCopy(bc); if (!d?.rows) continue;
+  const n = dropFalseDocs(d.rows, G56); index[bc].docs = 1;
+  if (!n) continue;
+  d.ver = Date.now();
+  const raw = JSON.stringify(d), gz = zlib.gzipSync(raw, { level: 9 });
+  writeAtomic(path.join(OUT, "snap", bc + ".json.gz"), gz); Object.assign(index[bc], { bytes: gz.length, rawBytes: raw.length });
+  log(`${bc}: ${n} films no longer called documentaries`); mirroredNow++;
+}
 if (!queue.length) {
   for (const s of waiting) status.libraries[s] = { ...status.libraries[s], state: "waiting after failures" };
   writeStatus(0); log("nothing to do right now"); process.exit(mirroredNow ? 0 : 3);

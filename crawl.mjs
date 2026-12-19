@@ -41,6 +41,10 @@ const GW_GAP_MS = +(process.env.GW_GAP_MIN || 60) * 6e4, GW_BLOCK_GAP_MS = +(pro
 const GW_DAY_MAX = +(process.env.GW_DAY_MAX || 300), GW_MIN_BURST = 10;
 let gwAllow = Infinity, gwUsed = 0;          // this burst: gateway requests allowed and made
 const STUCK_RETRY_MS = +(process.env.STUCK_RETRY_DAYS || 7) * 864e5;
+// a library that answered "no" eight times (a bot wall, a closed door) is asked again once a month, not once a week:
+// 420 of them made up most of a night slice's failures on 12.18.26. Other failures are tried again after a week.
+const REFUSED_RETRY_MS = +(process.env.REFUSED_RETRY_DAYS || 30) * 864e5;
+const stuckWait = e => /^HTTP 40[135]\b|bot (gate|wall)|did not answer JSON/i.test(e || "") ? REFUSED_RETRY_MS : STUCK_RETRY_MS;
 const MAX_ATTEMPTS = 8;                      // after this many failed runs a library is parked as "stuck" and shown in status
 const backoffMs = n => Math.min(6 * 36e5 * n, 48 * 36e5);   // 6 h, 12 h, 18 h ... capped at 48 h between tries of a failing library
 // Scheduled copies come only from visitor requests. --only is an explicit manual override.
@@ -322,6 +326,7 @@ async function crawlReader(id, st) {
   // a reader that looks covers up record by record (Sierra's cut-off UPCs) skips titles whose mirror copy already has a
   // working cover (published copy or seed), and stops looking a minute before the slice's time budget
   ctx.deadline = DEADLINE;
+  ctx.have = rid => st.ids.has(String(rid));   // already in this copy (under another format)
   const known = new Set(), strips = [];
   for (const bc of mirrorOf.get(id) || []) {
     const m = MIRRORS[bc], cut = k => k.slice(m.prefix.length);
@@ -861,7 +866,7 @@ for (const slug of candidates) {
   // and a stuck one is tried once more every STUCK_RETRY_DAYS: catalogs move, come back and get repaired.
   const fixedAt = Date.parse(RETRY[slug.split(".")[0]] || "") || 0;
   if (meta.lastFailAt && meta.lastFailAt < fixedAt) { meta.attempts = 0; meta.lastFailAt = 0; }
-  const stuckRetry = meta.attempts >= MAX_ATTEMPTS && meta.lastFailAt && now > meta.lastFailAt + STUCK_RETRY_MS;
+  const stuckRetry = meta.attempts >= MAX_ATTEMPTS && meta.lastFailAt && now > meta.lastFailAt + stuckWait(meta.error);
   if (meta.attempts >= MAX_ATTEMPTS && !stuckRetry && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }
   if (meta.lastFailAt && !stuckRetry && now < meta.lastFailAt + backoffMs(meta.attempts || 1) && !ONLY) { waiting.push(slug); continue; }
   queue.push({ slug, need, askedAt: asked.get(slug) ?? 0, finished: need === "topup" ? (idx.topped || idx.finished) : full, resume: !!st0 });

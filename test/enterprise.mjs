@@ -83,3 +83,35 @@ test("a library with a real game format does not fall back to the genre term", a
   const tasks = await plan(lib, ctxFor(() => resultsPage(10000, "", facets)));
   assert.deepEqual(tasks.find((t) => t.f === "g").parts.map((p) => p.label), ["Video Game"]);
 });
+
+// a catalog of 650 DVDs: how many requests, and does every title arrive with its shelf status?
+function shelf(total, cap = 1000) {
+  const calls = [];
+  return { calls, log() {}, async fetch(url) {
+    calls.push(url);
+    const u = new URL(url);
+    if (/loadavailability/.test(url)) { const ids = JSON.parse(decodeURIComponent(u.pathname.split("any_0:loadavailability/")[1].replace(/\$00/g, "%"))).ILS.map((x) => x.split(":").pop()); assert.ok(ids.length <= 100); return { ok: true, async text() { return JSON.stringify(ids.map((id) => ({ titleId: id, availableCount: "1", holdCount: "2" }))); } }; }
+    const rw = +(u.searchParams.get("rw") || 0), n = Math.max(0, Math.min(+u.searchParams.get("ps"), cap, total - rw));
+    return { ok: true, async text() { return resultsPage(total, Array.from({ length: n }, (_, i) => cell(i, "k" + (rw + i), "Film " + (rw + i))).join("")); } };
+  } };
+}
+const task = (total, ps) => ({ f: "d", parts: [{ qf: "x", count: total, start: 0, pages: Math.ceil(total / (ps || 100)) }], ...(ps ? { ps } : {}) });
+const readAll = async (t, ctx) => { const out = []; for (let n = 1; n <= t.parts[0].pages; n++) out.push(...await page(libFromUrl("https://x.ent.sirsi.net/client/en_US/default/"), t, n, ctx)); return out; };
+test("300 titles a page: 650 titles in 3 list pages and 7 shelf calls, nothing missing", async () => {
+  const ctx = shelf(650), rows = await readAll(task(650, 300), ctx);
+  assert.equal(new Set(rows.map((r) => r.id)).size, 650);
+  assert.ok(rows.every((r) => r.avail === 1 && r.holds === 2 && !("key" in r)));
+  assert.equal(ctx.calls.length, 10);
+});
+test("a server that only hands out 100 a page is read on from where it stopped", async () => {
+  const ctx = shelf(650, 100), rows = await readAll(task(650, 300), ctx);
+  assert.equal(new Set(rows.map((r) => r.id)).size, 650);
+});
+test("a plan saved before the bigger page still lines up", async () => {
+  assert.equal(new Set((await readAll(task(650), shelf(650))).map((r) => r.id)).size, 650);
+});
+test("titles already copied under another format are not asked about again", async () => {
+  const ctx = Object.assign(shelf(300), { have: () => true });
+  assert.equal((await readAll(task(300, 300), ctx)).length, 0);
+  assert.equal(ctx.calls.length, 1);
+});

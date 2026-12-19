@@ -5,7 +5,9 @@
 
 export const system = "enterprise";
 
-const PS = 100;          // page size (300 is honoured too, but availability URLs cap at ~100 ids)
+// 300 titles a page (12.19.26, was 100): a third of the list requests for the same shelf. A server that hands out
+// fewer is noticed and read on from where it stopped. Availability goes in the address, so it stays at 100 ids a call.
+const PS = 300, AV = 100;
 const LANG = "en_US";
 
 // ---------- library identity ----------
@@ -155,7 +157,7 @@ export async function plan(lib, ctx) {
     if (!count) return;
     let pages = 0;
     for (const p of parts) { p.pages = Math.ceil(p.count / PS); p.start = pages; pages += p.pages; }
-    out.push({ f, pages, count, parts, mixed });
+    out.push({ f, pages, count, parts, mixed, ps: PS });
   };
   const partOf = (v, extra) => ({ qf: v.qf, count: v.count, label: v.label, ...extra });
   if (dvdF) add("d", dvdF.map((v) => partOf(v)));
@@ -231,11 +233,16 @@ function parseCells(html) {
 }
 
 async function availability(lib, ctx, keys) {
+  if (keys.length > AV) {
+    const out = {};
+    for (let i = 0; i < keys.length; i += AV) Object.assign(out, await availability(lib, ctx, keys.slice(i, i + AV)));
+    return out;
+  }
   if (!keys.length) return {};
   const body = JSON.stringify({ ILS: keys.map((k) => `ent://SD_ILS/0/SD_ILS:${k}`) });
   const enc = encodeURIComponent(body).replace(/%/g, "$00").replace(/\$003A/g, ":");
   // encodeURIComponent leaves !'()* alone; Tapestry decodes those fine
-  const url = `${lib.base}/search/results.displaypanel.any_0:loadavailability/${enc}?ps=${PS}`;
+  const url = `${lib.base}/search/results.displaypanel.any_0:loadavailability/${enc}?ps=${AV}`;
   let t;
   try {
     t = await getText(ctx, url, { method: "POST", headers: { "X-Requested-With": "XMLHttpRequest", Accept: "application/json" }, body: "" });
@@ -249,6 +256,7 @@ async function availability(lib, ctx, keys) {
     }
     return out;
   } catch (e) {
+    if (e.resting || e.budget) throw e;      // the catalog asked us to stop: this page is read again later, not saved as "all out"
     ctx.log && ctx.log("availability failed: " + e.message);
     return {};
   }
@@ -264,9 +272,16 @@ export async function page(lib, task, n, ctx) {
   }
   const p = parts.find((x) => n > x.start && n <= x.start + x.pages);
   if (!p) return [];
-  const html = await getText(ctx, searchUrl(lib, p, (n - p.start - 1) * PS, PS));
-  const cells = parseCells(html);
-  const av = await availability(lib, ctx, cells.map((c) => c.key));
+  const ps = task.ps || 100, from = (n - p.start - 1) * ps;   // a plan saved before 12.19.26 counted in hundreds
+  const due = Math.min(ps, Math.max(1, p.count - from));
+  const cells = [];
+  for (let got = 0, tries = 0; tries < 6; tries++) {
+    const html = await getText(ctx, searchUrl(lib, p, from + got, ps));
+    const here = html.split(/<div id="results_cell\d+"/).length - 1;
+    cells.push(...parseCells(html));
+    got += here;
+    if (!here || got >= due * 0.9) break;      // counts are a little off; a much shorter page means the server's own limit
+  }
   const rows = [];
   const seen = new Set();
   for (const c of cells) {
@@ -278,13 +293,16 @@ export async function page(lib, task, n, ctx) {
     if (task.mixed && task.f === "b" && !RE_BLU.test(hay)) continue;         // search hit that is not a Blu-ray
     const [title, sub] = splitTitle(cleanTitle(c.title));
     if (!title) continue;
-    const a = av[c.key] || { avail: 0, holds: 0 };
+    const id = c.key.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+    if (ctx.have?.(id)) continue;      // filed under two formats, already copied: don't ask about its shelf twice
     rows.push({
-      id: c.key.toLowerCase().replace(/[^a-z0-9._-]/g, "-"),
+      id, key: c.key,
       title, sub, f: task.f, disc: c.yr, cover: c.cover,
-      avail: a.avail, holds: a.holds, subj: c.subj, plat: task.f === "g" ? (p.plat || platOf(`${(c.title.match(/\[[^\]]*\]/g) || []).join(" ")} ${c.edition} ${c.physical}`)) : "",
+      avail: 0, holds: 0, subj: c.subj, plat: task.f === "g" ? (p.plat || platOf(`${(c.title.match(/\[[^\]]*\]/g) || []).join(" ")} ${c.edition} ${c.physical}`)) : "",
     });
   }
+  const av = await availability(lib, ctx, rows.map((x) => x.key));   // only the titles that are kept
+  for (const x of rows) { const a = av[x.key]; if (a) { x.avail = a.avail; x.holds = a.holds; } delete x.key; }
   return rows;
 }
 

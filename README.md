@@ -146,7 +146,7 @@ Knobs (env): `LIB_GAP_SEC` 5, `SERVER_GAP_SEC` 2, `DAY_FACTOR` 2, `REFRESH_ANYTI
   carries on next slice from the answers it already has (12.19.26).
 - Each 15 minute slice starts with `git pull`, so a reader fix or a new mirror is used without restarting the run.
 - `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A stuck
-  library is tried once more every 7 days.
+  library is tried once more every 7 days, one that refuses us (403, 405, a bot wall) every 30 days (12.19.26).
 - A slice that dies leaves its last lines in the `state` branch (`last-crash.log`).
 - Walls we do not work around: Aspen (Cloudflare or Anubis on 56 of 60 hosts tried), 219 Enterprise hosts behind
   Cloudflare, 97 Spydus hosts behind an AWS WAF captcha. Queens Public Library's reader is parked: robots.txt disallows

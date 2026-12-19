@@ -71,8 +71,9 @@ const GENRES = [
 const PLATFORMS = [
   [/switch\s*2/i, "Switch 2"], [/nintendo switch|\bswitch\b/i, "Switch"], [/playstation\s*5|\bps5\b/i, "PS5"],
   [/playstation\s*4|\bps4\b/i, "PS4"], [/xbox series|series x/i, "Xbox Series"], [/xbox one/i, "Xbox One"],
-  [/\bxbox\b/i, "Xbox"], [/\bwii u\b/i, "Wii U"], [/\bwii\b/i, "Wii"], [/3ds/i, "3DS"],
+  [/xbox\s*360/i, "Xbox 360"], [/playstation\s*3|\bps3\b/i, "PS3"], [/playstation\s*2|\bps2\b/i, "PS2"], [/\bxbox\b/i, "Xbox"], [/\bwii u\b/i, "Wii U"], [/\bwii\b/i, "Wii"], [/3ds/i, "3DS"], [/nintendo ds\b/i, "DS"],
 ];
+const PLAT_NAMES = new Set([...PLATFORMS.map(p => p[1]), "PC"]);   // a reader that names one outright is believed
 const yearOf = v => { const m = String(v || "").match(/(19|20)\d{2}/); return m ? +m[0] : 0; };
 const ART = /^(the|a|an|le|la|les|el|los|il)\s+/i;
 const norm = t => String(t || "").toLowerCase().trim().replace(/\s*[:(\[].*$/, "").replace(/&/g, " and ")
@@ -315,7 +316,7 @@ function shapeReader(x) {
   for (const [needle, g] of GENRES) if (subj.includes(needle) && !genres.includes(g)) genres.push(g);
   const tv = /television|season \d|complete (series|season)|\bseason\b/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
   let plat = "";
-  if (x.f === "g") { const hay = [x.title, x.sub, x.plat].join(" "); for (const [re, p] of PLATFORMS) if (re.test(hay)) { plat = p; break; } }
+  if (x.f === "g") { const hay = [x.title, x.sub, x.plat].join(" "); for (const [re, p] of PLATFORMS) if (re.test(hay)) { plat = p; break; } if (!plat && PLAT_NAMES.has(x.plat)) plat = x.plat; }
   return [String(x.id), String(x.title || "").trim(), String(x.sub || "").trim(), x.f, +x.disc || 0, readerCover(x.cover),
     x.avail ? 1 : 0, +x.holds || 0, genres.slice(0, 4).join(","), tv, plat, 0, 0, "", 0];
 }

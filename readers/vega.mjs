@@ -18,11 +18,11 @@ export function libFromUrl(url) {
 async function formats(lib, ctx) {
   const r = await ctx.fetch(`${lib.base}/api/customization/material-types`, { headers: hdr(lib.host, "1") });
   const list = await r.json();
-  const out = { b: [], d: [], g: [] };
+  const out = { b: [], d: [], g: [], names: {} };
   for (const m of list) {
     const d = String(m.description || "").toLowerCase();
     if (/book|stream|download|tape|vhs|laser|player|equipment|device|kit/.test(d)) continue;   // "Book + DVD", players, streaming
-    if (/video ?game|console/.test(d)) out.g.push(m.code);
+    if (/video ?game|console|nintendo|switch game|playstation|xbox/.test(d)) { out.g.push(m.code); out.names[m.code] = d; }
     else if (/blu-?ray|4k|uhd/.test(d)) out.b.push(m.code);
     else if (/\bdvd\b/.test(d)) out.d.push(m.code);
   }
@@ -58,12 +58,14 @@ export async function plan(lib, ctx) {
     if (!F[f].length) continue;
     const total = await count(lib, ctx, { codes: F[f] });
     if (!total) continue;
-    if (total <= WINDOW) { out.push({ key: f, f, codes: F[f], count: total, pages: Math.ceil(total / PAGE) }); continue; }
+    // "Nintendo Switch Game", "PS5 Video Game": the library's own name for the type says which console (nomad-library #78)
+    const names = f === "g" ? { names: F.names } : {};
+    if (total <= WINDOW) { out.push({ key: f, f, codes: F[f], ...names, count: total, pages: Math.ceil(total / PAGE) }); continue; }
     const parts = [];
     await slices(lib, ctx, f, F[f], Y0, Y1, parts);
     const dated = parts.reduce((n, t) => n + t.count, 0);
     if (dated < total * 0.97) ctx.log(`  vega ${lib.host} ${f}: year ranges hold ${dated} of ${total} (titles with no year are missed)`);
-    out.push(...parts);
+    out.push(...parts.map(p => ({ ...p, ...names })));
   }
   return out;
 }
@@ -94,7 +96,7 @@ export async function page(lib, task, n, ctx) {
       (tab.locations || []).some(l => l.availabilityStatus === "Available");
     const subj = [LANG_OK.test(g.language || "") ? "" : "foreign films", tab.name || ""].filter(Boolean).join(" | ");
     rows.push({ id: g.id, title, sub, f: task.f, disc: yearOf(ed.publicationDate || g.publicationDate), cover: cover(tab.coverUrl || g.coverUrl),
-      avail: avail ? 1 : 0, holds: 0, subj, plat: task.f === "g" ? [full, tab.callNumber].join(" ") : "" });
+      avail: avail ? 1 : 0, holds: 0, subj, plat: task.f === "g" ? [full, tab.callNumber, ...(tab.materialTypes || []).map(c => task.names?.[c] || "")].join(" ") : "" });
   }
   return rows;
 }

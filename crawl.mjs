@@ -14,6 +14,7 @@ import zlib from "node:zlib";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { makePolite, quietAt, parentKey } from "./polite.mjs";
+import { tapeFetch } from "./plan-tape.mjs";
 
 const SITE = process.env.SITE_BASE || "https://library.nomadovernormal.com";
 const GW = process.env.GATEWAY_BASE || "https://gateway.bibliocommons.com/v2/libraries";
@@ -331,12 +332,15 @@ async function crawlReader(id, st) {
   if (!st.plan) {
     // the plan step checks the slice's time budget too: a Vega catalog asking 180 s between requests (whl-nls) spent
     // hours splitting year ranges inside one 15 minute slice on 12.18.26, and nothing was published until it was cancelled
-    // (a reader that catches the stop would make a short plan, so a plan that hit the budget is thrown away and redone)
+    // (a reader that catches the stop would make a short plan, so a plan that hit the budget is not used). What the
+    // catalog already answered is kept on a tape (plan-tape.mjs): the next slice carries on from there, it never asks twice.
     let late = false;
-    const planCtx = { ...ctx, fetch: (url, init) => { if (Date.now() > DEADLINE) { late = true; throw Object.assign(new Error("time budget"), { budget: true }); } return ctx.fetch(url, init); } };
+    const live = (url, init) => { if (Date.now() > DEADLINE) { late = true; throw Object.assign(new Error("time budget"), { budget: true }); } return ctx.fetch(url, init); };
+    const planCtx = { ...ctx, fetch: tapeFetch(st, live) };
     let plan;
-    try { plan = await R.plan(lib, planCtx); } catch (e) { if (late) return { result: "paused" }; throw e; }
-    if (late) return { result: "paused" };
+    try { plan = await R.plan(lib, planCtx); } catch (e) { if (late) { saveState(st); return { result: "paused" }; } throw e; }
+    if (late) { saveState(st); return { result: "paused" }; }
+    delete st.tape;
     st.plan = plan;
     if (!st.plan.length) return { result: "failed", error: "the catalog lists no DVDs, Blu-rays or games" };
     for (const t of st.plan) { t.key = t.key || t.f; st.fmts[t.key] = { pages: Math.max(1, t.pages), count: t.count || 0 }; st.done[t.key] = new Set(); }

@@ -6,16 +6,20 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // works on Windows too
 const SHARDS = process.env.SHARD_DIR || path.join(os.homedir(), "nomad-library/public/ix");
-let port = 19100, pass = 0, fail = 0;
+// SHARD=2/4 runs every 4th scenario, starting at the 2nd, on its own ports: 4 of them side by side cover the whole file
+const [SHARD, SHARDS_N] = (process.env.SHARD || "1/1").split("/").map(Number);
+let port = 19100 + (SHARD - 1) * 100, nth = 0, pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) { pass++; console.log("  pass:", msg); } else { fail++; console.log("  FAIL:", msg); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const small = { BLURAY: 1, DVD: 1 };
 const quick = { bclsnj: small, chipublib: small, seattle: small, nypl: small };
 
 async function scenario(name, cfg, fn) {
+  if (nth++ % SHARDS_N !== SHARD - 1) return;
   console.log(`\n== ${name}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nlt-")), p = port++;
   const cfgPath = path.join(dir, "cfg.json");
@@ -64,7 +68,7 @@ await scenario("429 with Retry-After is honored and retried", { libs: { m2: { BL
 });
 
 await scenario("budget runs out mid-library, then resumes without refetching", { libs: { m3: { BLURAY: 20, DVD: 20, delayMs: 90 } } }, async c => {
-  const r1 = c.run(["--only", "m3", "--budget-min", "0.007"], { PARALLEL: "2" });
+  const r1 = c.run(["--only", "m3", "--budget-min", "0.02"], { PARALLEL: "2" });
   ok(r1.code === 0 && /paused m3/.test(r1.log), `paused cleanly (exit ${r1.code})`);
   ok(c.has(path.join(c.state, "m3.json")), "progress saved");
   ok(!c.has(path.join(c.out, "snap/m3.json.gz")), "nothing published from a partial copy");

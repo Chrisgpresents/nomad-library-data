@@ -66,8 +66,9 @@ async function hop(ctx, url, jar, extra = {}) {
   }
   return null;
 }
+// a term that starts with "=" is a Boolean search in Polaris's own words: "=PD=2015 AND TOM=dvd"
 function searchUrl(base, lib, limit, sort, term = "*") {
-  return base + "/search/searchresults.aspx?" + ctxQ(lib) + "type=Advanced&term=" + encodeURIComponent(term) + "&by=KW&sort=" + sort + "&page=0&limit=" + encodeURIComponent(limit).replace(/%3D/g, "=");
+  return base + "/search/searchresults.aspx?" + ctxQ(lib) + (term[0] === "=" ? "type=Boolean&term=" + encodeURIComponent(term.slice(1)) : "type=Advanced&term=" + encodeURIComponent(term)) + "&by=KW&sort=" + sort + "&page=0&limit=" + encodeURIComponent(limit).replace(/%3D/g, "=");
 }
 async function openSearch(lib, limit, ctx, sort, term) {
   const jar = {};
@@ -139,6 +140,24 @@ async function limits(lib, ctx) {
 const STD = { b: "TOM=brd", d: "TOM=dvd", g: "TOM=vgm" };
 const TERM = { b: "blu-ray", d: "dvd", g: "video game" };   // the word searched when the PAC has no filter for a format
 const ICON = /c-title-detail-formats__img[^>]*\balt="([^"]*)"/i;
+// A list that fills the PAC's retrieval limit (1,000 at Arlington, 2,000, 3,000 or 10,000 elsewhere) is read one
+// publication year at a time (12.19.26: Arlington 2015 = 878 DVDs, its whole list stopped at 1,000). That also costs less
+// than the older way, the same list in 4 sort orders. null = this PAC doesn't do year searches: use the older way.
+const capped = (t) => t >= 1000 && t % 1000 === 0;
+async function yearParts(lib, lim, ctx, ignored, cap) {
+  if (!/^TOM=[a-z0-9]{2,4}$/i.test(lim)) return null;
+  const now = new Date().getFullYear(), out = [];
+  const ask = async (cql) => { const term = `=${cql} AND ${lim}`, r = await results(lib, "TOM=*", 1, ctx, true, "PD", term); return { term, r }; };
+  const first = await ask("PD=" + (now - 8));
+  if (!first.r.total || first.r.total >= cap || ignored(first.r)) return null;
+  for (let y = now + 1; y >= 1997; y--) {       // DVDs start in 1997
+    const { term, r } = y === now - 8 ? first : await ask("PD=" + y);
+    if (!r.total || ignored(r)) continue;
+    out.push({ lim: "TOM=*", term, sort: "PD", pages: Math.ceil(r.total / PAGE), count: r.total });
+    if (capped(r.total)) out.push({ lim: "TOM=*", term, sort: "TI", pages: Math.ceil(r.total / PAGE), count: 0 });
+  }
+  return out;
+}
 const PARTS = new Map();
 async function partsOf(lib, f, ctx) {
   const key = lib.id + "|" + f;
@@ -168,6 +187,14 @@ async function partsOf(lib, f, ctx) {
       continue;
     }
     if (r.total === 1000) ctx.log(`  polaris ${lib.host}: ${l.slice(0, 40)} stops at 1000 hits, the PAC's result limit: only part of that format is copied`);
+    const years = capped(r.total) && f !== "v" ? await yearParts(lib, l, ctx, ignored, r.total) : null;
+    if (years?.length) {
+      const sum = years.reduce((a, p) => a + p.count, 0);
+      ctx.log(`  polaris ${lib.host}: ${l.slice(0, 40)} stops at ${r.total}; read year by year = ${sum} titles`);
+      // the cut list itself goes first: it also holds discs dated with a typo (9999) or before 1997
+      parts.push({ lim: l, sort: "PD", pages: Math.ceil(r.total / PAGE), count: 0 }, ...years);
+      continue;
+    }
     parts.push({ lim: l, sort: "PD", pages: Math.ceil(r.total / PAGE), count: r.total, ...(f === "v" ? { mixed: 1 } : {}) });
     // The PAC stops a result list at its retrieval limit (10000 at some libraries, flagged "--partial"). Re-run the
     // same search under other sort orders: each shows a different first 10000, so the union reaches further.
@@ -250,7 +277,7 @@ export async function page(lib, task, n, ctx) {
     const sm = b.match(/Subject[^<]*<\/span>[\s\S]*?nsm-short-item[^>]*>([\s\S]*?)<\/span>\s*<\/div>/i);
     let plat = "";
     if (f === "g") { const hay = rawTitle + " " + text(b.match(/Call Number[\s\S]{0,300}/)?.[0] || ""); for (const [re, nm] of PLAT) if (re.test(hay)) { plat = nm; break; } }
-    rows.push({ id: cn[1], title, sub, f, disc, cover, avail: am ? (+am[1] > 0 ? 1 : 0) : 0, holds: hm ? +hm[1] : 0, subj: sm ? text(sm[1]) : "", plat });
+    rows.push({ id: cn[1], title, sub, raw: rawTitle, type: (b.match(ICON) || [])[1] || "", f, disc, cover, avail: am ? (+am[1] > 0 ? 1 : 0) : 0, holds: hm ? +hm[1] : 0, subj: sm ? text(sm[1]) : "", plat });
   }
   return rows;
 }

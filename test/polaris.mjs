@@ -122,3 +122,21 @@ test("a library with real Blu-ray and game filters gets no extra probes or keywo
   assert.ok(!ctx.calls.some((c) => /term=blu-ray/.test(c)));
   assert.equal(ctx.calls.filter((c) => /searchresults\.aspx/.test(c)).length, 4);   // TOM=* once, then one search per format
 });
+
+test("a list cut at the catalog's limit is read year by year, and nothing is missed", async () => {
+  const R = await load();
+  const lib = R.libFromUrl("https://years.example.org/polaris/");
+  const perYear = (y) => (y >= 2000 && y <= 2026 ? 130 : 0);
+  const ctx = pac(menu([["TOM=brd", "Blu-ray"], ["TOM=dvd", "DVD"], ["TOM=vgm", "Video games"]]), (limit, term, page) => {
+    const m = term.match(/^PD=(\d{4}) AND TOM=dvd$/);
+    if (m) { const y = +m[1], n = perYear(y), from = (page - 1) * 100; return n ? list(n, Array.from({ length: Math.max(0, Math.min(100, n - from)) }, (_, i) => block(y * 1000 + from + i, `Film ${y} ${from + i}`, "d", y))) : ""; }
+    if (/^PD=/.test(term)) return "";
+    if (limit === "TOM=dvd") return list(1000, [block(7, "Old one", "d", 1931)]);
+    if (limit === "TOM=brd" || limit === "TOM=vgm") return list(12, [block(limit.charCodeAt(4), "X", limit === "TOM=brd" ? "b" : "g")]);
+    return EVERYTHING;
+  });
+  const d = (await R.plan(lib, ctx)).find((t) => t.f === "d");
+  assert.equal(d.count, 27 * 130);
+  const ids = new Set(); for (let n = 1; n <= d.pages; n++) for (const r of await R.page(lib, d, n, ctx)) ids.add(r.id);
+  assert.equal(ids.size, 27 * 130 + 1, "every year, plus the one older than DVD itself");
+});

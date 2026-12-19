@@ -73,7 +73,7 @@ export async function page(lib, task, n, ctx) {
     const year = parseInt(r.publicationDate && r.publicationDate.publicationDate, 10) || 0;
     const avail = (r.holdingsInformations || []).some(h => h.onshelf && !h.hideFromPublic) ? 1 : 0;
     rows.push({
-      id: String(r.id), title: clean(r.shortTitle), sub: "", f, disc: year, cover: "",
+      id: String(r.id), title: clean(r.shortTitle), sub: "", raw: String(r.shortTitle || ""), type: String(r.format || ""), f, disc: year, cover: "",
       avail, holds: 0, subj: r.mainSeries || "", plat: f === "g" ? (GAME.test(r.format) ? String(r.format) : (String(r.shortTitle || "").match(GAME_NOTE) || [])[1] || "") : "",
     });
   }

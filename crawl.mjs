@@ -311,12 +311,25 @@ function readerCtx(host, sys = "") {
   };
   return { log, fetch: (url, init = {}) => polite.request(host, url, init) };
 }
+// 4K Ultra HD discs are Blu-rays with "4K" in the platform field (films have no platform), so the row layout stays the
+// same (nomad-library #20). x.raw = the catalog's own title line, x.type = its format name, before any tidying.
+// "4K restoration" says how the film was scanned, not what the disc is; a type named "Blu-ray/4K" says nothing either.
+const UHD = /\b4k\b|\buhd\b|ultra[ -]?hd|ultra[ -]high[ -]def/i;
+function is4K(x) {
+  const t = [x.title, x.sub, x.raw].join(" | ").replace(/\b(?:new |in |from )*(?:a )?4k (?:uhd )?(?:digital |film |hdr )*(?:restor|remaster|master|transfer|scan)\w*/gi, " ");
+  return UHD.test(t) || (UHD.test(x.type || "") && !/blu/i.test(x.type));
+}
+const NAMED = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
+const plain = s => String(s || "").replace(/&#x([0-9a-f]{1,6});/gi, (m, h) => parseInt(h, 16) < 0x110000 ? String.fromCodePoint(parseInt(h, 16)) : m)
+  .replace(/&#(\d{1,7});/g, (m, n) => +n < 0x110000 ? String.fromCodePoint(+n) : m).replace(/&(amp|quot|apos|lt|gt|nbsp);/g, (m, n) => NAMED[n]);
 function shapeReader(x) {
+  x = { ...x, title: plain(x.title), sub: plain(x.sub) };      // some catalogs send "&#x59EB;" inside their titles
   const subj = String(x.subj || "").toLowerCase(), genres = [];
   for (const [needle, g] of GENRES) if (subj.includes(needle) && !genres.includes(g)) genres.push(g);
   const tv = /television|season \d|complete (series|season)|\bseason\b/i.test([subj, x.title, x.sub].join(" ")) ? 1 : 0;
   let plat = "";
   if (x.f === "g") { const hay = [x.title, x.sub, x.plat].join(" "); for (const [re, p] of PLATFORMS) if (re.test(hay)) { plat = p; break; } if (!plat && PLAT_NAMES.has(x.plat)) plat = x.plat; }
+  if (x.f === "b" && is4K(x)) plat = "4K";
   return [String(x.id), String(x.title || "").trim(), String(x.sub || "").trim(), x.f, +x.disc || 0, readerCover(x.cover),
     x.avail ? 1 : 0, +x.holds || 0, genres.slice(0, 4).join(","), tv, plat, 0, 0, "", 0];
 }
@@ -578,6 +591,15 @@ function publishTopUp(slug, r) {
   } else index[slug] = { ...prev, full, topped: now, tc: r.cost };
 }
 
+// A PAC that ignores the video game filter answers its whole catalog: books listed as games (100,000 at Denver, Longview,
+// CCS, Pierce County, Collierville; fixed in the reader 12.2.26). No library we read lends more than 8,000 games.
+function dropFalseGames(rows) {
+  let g = 0; for (const r of rows) if (r[3] === "g") g++;
+  if (g <= 8000 || g < (rows.length - g) * 1.5) return 0;
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i][3] === "g") rows[i] = null;
+  rows.splice(0, rows.length, ...rows.filter(Boolean));
+  return g;
+}
 function validate(rows, st, prev) {
   const problems = [];
   const expected = Object.values(st.fmts).reduce((n, v) => n + v.count, 0);
@@ -595,7 +617,8 @@ function validate(rows, st, prev) {
 }
 
 async function finishLibrary(slug, st, name, index) {
-  const rows = st.rows;
+  const rows = st.rows, fake = dropFalseGames(rows);
+  if (fake) log(`  ${slug}: ${fake} books listed as games were left out`);
   const films = rows.filter(r => r[3] !== "g").length;
   const degraded = await attachRatings(rows);
   await attachGenres(rows, isReader(slug));
@@ -942,6 +965,18 @@ for (const lead of new Set(twinOf.values())) if ([...twinOf].some(([id, l]) => l
 }
 const G56 = ONLY ? null : await genreMap();
 for (const bc of Object.keys(MIRRORS)) try { if (repairMirror(bc, G56)) mirroredNow++; } catch (e) { log(`::warning::mirror ${bc}: not repaired (${cleanError(e.message)})`); }
+// Polaris copies from before that fix lose their false games once (index "games": checked)
+if (!ONLY && !DRY) for (const id of Object.keys(index)) {
+  if (!id.startsWith("polaris.") || index[id].games || index[id].finished > Date.parse("2026-12-19T08:00:00Z")) continue;
+  index[id].games = 1;
+  if (index[id].total < 12000) continue;
+  const d = publishedCopy(id), n = d?.rows ? dropFalseGames(d.rows) : 0;
+  if (!n) continue;
+  d.ver = Date.now(); d.total = d.rows.length;
+  const raw = JSON.stringify(d), gz = zlib.gzipSync(raw, { level: 9 });
+  writeAtomic(path.join(OUT, "snap", id + ".json.gz"), gz); Object.assign(index[id], { total: d.rows.length, bytes: gz.length, rawBytes: raw.length });
+  log(`${id}: ${n} books no longer listed as games`); mirroredNow++;
+}
 // BiblioCommons copies that are not read any more get the same tidy-up once (index "docs": done)
 if (G56 && Object.keys(G56).length && !DRY) for (const bc of Object.keys(index)) {
   if (isReader(bc) || MIRRORS[bc] || index[bc].docs) continue;

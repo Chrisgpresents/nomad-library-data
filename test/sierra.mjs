@@ -133,7 +133,8 @@ test("Cincinnati: true size from 'entries 1-N' past the 32,000 display limit; ro
   const a = await R.page(lib, d, 1, ctx), b = await R.page(lib, d, 1, ctx);
   assert.deepEqual(a, b, "idempotent");
   assert.equal(a.length, 50);
-  assert.deepEqual(a[0], { id: "b2000001", title: "Sanctuary", sub: "a witch's tale. Season 2", f: "d", disc: 2019,
+  const { raw, type, ...first } = a[0];      // the untidied line and type name, for the copier (4K)
+  assert.deepEqual(first, { id: "b2000001", title: "Sanctuary", sub: "a witch's tale. Season 2", f: "d", disc: 2019,
     cover: "https://syndetics.com/index.aspx?isbn=7383292724/MC.GIF&client=513-369-3121&type=hw7", avail: 1, holds: 0, subj: "", plat: "" });
   assert.deepEqual([a[1].id, a[1].title, a[1].f, a[1].avail], ["b2000002", "Suspect", "b", 0]);   // Blu-ray filed as DVD, checked out
   assert.equal(await R.page(lib, d, 740, ctx).then((r) => r.length), 0, "past the end");

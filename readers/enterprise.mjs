@@ -296,7 +296,7 @@ export async function page(lib, task, n, ctx) {
     const id = c.key.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
     if (ctx.have?.(id)) continue;      // filed under two formats, already copied: don't ask about its shelf twice
     rows.push({
-      id, key: c.key,
+      id, key: c.key, raw: `${c.title} | ${c.edition}`, type: p.label || "",
       title, sub, f: task.f, disc: c.yr, cover: c.cover,
       avail: 0, holds: 0, subj: c.subj, plat: task.f === "g" ? (p.plat || platOf(`${(c.title.match(/\[[^\]]*\]/g) || []).join(" ")} ${c.edition} ${c.physical}`)) : "",
     });

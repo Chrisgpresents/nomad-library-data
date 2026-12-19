@@ -139,7 +139,7 @@ export function rowsOf(t, f) {
     let plat = "";
     if (ff === "g") for (const [re, p] of PLAT) if (re.test(hay)) { plat = p; break; }
     const holds = +(dec(b).match(/(\d+) holds? on (?:first copy returned|\d+ cop)/i) || [])[1] || 0;   // "3 holds on first copy returned of 2 copies"
-    rows.push({ id, title, sub, f: ff, disc, cover, avail, holds, subj: "", plat });
+    rows.push({ id, title, sub, raw: raw + " | " + detail, type: media, f: ff, disc, cover, avail, holds, subj: "", plat });
   }
   return rows;
 }

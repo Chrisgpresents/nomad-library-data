@@ -39,4 +39,6 @@ ok(/covers on/.test(guardCopy("mid", many(105, i => i < 84 ? "~9780000000001~~" 
 const floor = new Function(src.slice(src.indexOf("const NOT_ENGLISH"), src.indexOf("async function finishLibrary(")) + "; return ratedFloor;")();
 ok(["open.www5.stadtbibliothek-reutlingen.de", "koha.sb-heilbronn.lmscloud.net", "sierra.aladi.diba.cat", "enterprise.biblio.ville.sainte-julie.qc.ca_default"].every(s => floor(s) === 0.12), "non-English libraries get the lower rating bar");
 ok(["sierra.search.ideaexchange.org", "polaris.pac.sals.edu_72-1033-0-0-3", "polaris.catalogue.sasklibraries.ca", "vega.gwin.na2.iiivega.com"].every(s => floor(s) === 0.25), "English ones keep theirs");
+const tidyName = new Function(src.slice(src.indexOf("const MARKS ="), src.indexOf("const nameField")) + "; return tidyName;")();
+ok(tidyName("Calexico Libraries Online              / All Locations") === "Calexico Libraries Online" && tidyName("Alad&iacute;. Catalog") === "Aladí. Catalog" && tidyName("Wynne /  Cross County Library") === "Wynne / Cross County Library", "library names are tidied");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

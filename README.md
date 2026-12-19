@@ -145,7 +145,8 @@ Knobs (env): `LIB_GAP_SEC` 5, `SERVER_GAP_SEC` 2, `DAY_FACTOR` 2, `REFRESH_ANYTI
   catalog asking 180 s between requests held a slice for 50 minutes and nothing was published. A plan cut short
   carries on next slice from the answers it already has (12.19.26).
 - Each 15 minute slice starts with `git pull`, so a reader fix or a new mirror is used without restarting the run.
-- `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A stuck
+- `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A library id works
+  as a key too, and is the better choice: a system key also switches off the "far below the previous copy" check for it. A stuck
   library is tried once more every 7 days, one that refuses us (403, 405, a bot wall) every 30 days (12.19.26).
 - A slice that dies leaves its last lines in the `state` branch (`last-crash.log`).
 - Walls we do not work around: Aspen (Cloudflare or Anubis on 56 of 60 hosts tried), 219 Enterprise hosts behind

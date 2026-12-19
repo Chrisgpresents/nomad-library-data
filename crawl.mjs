@@ -919,7 +919,7 @@ for (const slug of candidates) {
   if (need === "refresh" && isReader(slug) && NIGHT_ONLY && !ONLY && !quietAt(hostOf(slug), now)) { asleep++; continue; }
   // A library that failed before its reader was fixed gets a clean start (retry.json: { "<system>": "<date of the fix>" }),
   // and a stuck one is tried once more every STUCK_RETRY_DAYS: catalogs move, come back and get repaired.
-  const fixedAt = Date.parse(RETRY[slug.split(".")[0]] || "") || 0;
+  const fixedAt = Date.parse(RETRY[slug] || RETRY[slug.split(".")[0]] || "") || 0;   // one library can be named too: only the ones a fix is for
   if (meta.lastFailAt && meta.lastFailAt < fixedAt) { meta.attempts = 0; meta.lastFailAt = 0; }
   const stuckRetry = meta.attempts >= MAX_ATTEMPTS && meta.lastFailAt && now > meta.lastFailAt + stuckWait(meta.error);
   if (meta.attempts >= MAX_ATTEMPTS && !stuckRetry && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }

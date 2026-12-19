@@ -2,6 +2,10 @@
  "polaris": "2026-12-02T18:00:00Z",
  "enterprise": "2026-12-02T17:00:00Z",
  "carl": "2026-12-02T17:00:00Z",
- "sierra": "2026-12-19T08:00:00Z",
- "encore": "2026-12-19T08:00:00Z"
+ "sierra.librarycatalog.pima.gov": "2026-12-19T08:00:00Z",
+ "sierra.catalog.poudrelibraries.org": "2026-12-19T08:00:00Z",
+ "polaris.catalog.laurellibrary.org": "2026-12-19T08:00:00Z",
+ "polaris.catalog.forsythpl.org": "2026-12-19T08:00:00Z",
+ "encore.encore.westlandlibrary.org": "2026-12-19T08:00:00Z",
+ "encore.catalog.cumberlandcountylibraries.org": "2026-12-19T08:00:00Z"
 }

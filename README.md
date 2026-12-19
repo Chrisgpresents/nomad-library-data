@@ -98,7 +98,7 @@ catalog goes through `polite.mjs`:
   `Disallow: /` there stops the copier for that catalog. A `Disallow` for `*` is a vendor's default for every bot: it is
   listed in `status.json`, not obeyed. A person's no, or any sign that we are a load on a catalog, always wins.
 - **A refusal ends it.** A 429, a 503 with Retry-After, or a 403 from a catalog that had been answering stops every
-  address on that server for 6 hours, doubling to 48 (longer if Retry-After says so). No retry, no other address,
+  address on that server for 6 hours, doubling to 48, then a week, then a month for an address that keeps refusing (longer if Retry-After says so). No retry, no other address,
   no other user agent. The copies already made stay on the site.
 - **Trouble is not pushed through.** A server error or a timeout gets one retry 20 seconds later. Three failed requests
   in a row rest that address for an hour, doubling to 48.

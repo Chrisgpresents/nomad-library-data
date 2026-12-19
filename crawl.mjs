@@ -675,7 +675,7 @@ for (const [bc, m] of Object.entries(MIRRORS)) mirrorOf.set(m.reader, [...(mirro
 // isbn, upc, oclc and the library's client; anything else just loses stray spaces and line breaks.
 function readerCover(c) {
   c = String(c || "").trim();
-  if (!/^https?:\/\//.test(c) || /no_image/i.test(c)) return "";
+  if (!/^https?:\/\//.test(c) || /no_image|\/1x1\.gif/i.test(c)) return "";
   if (/syndetics\.com/i.test(c)) {
     const q = k => (c.match(new RegExp("[?&]" + k + "=([^&/]*)", "i")) || [])[1] || "", client = q("client");
     const t = shortCover(c);
@@ -702,12 +702,13 @@ function shortCover(c, sc) {
   if (/\/iii\/encore\/home\?.*service=BibImage/i.test(c)) return sc ? short3(q("isxn"), q("upc"), "") : "";
   return c;
 }
+// a cover link with the library's own Syndetics account in it works as it is; without an account of our own to put in the
+// short form's place, shortening it would lose the picture
+// The same for Content Cafe accounts that still answer (Newmarket); EBSCO9 (Pima) is switched off.
+const mirrorCover = (c, sc) => !sc && (/^https?:\/\/[^/]*syndetics\.com\/.*[?&]client=\w/i.test(c || "") || (/contentcafe\d*\.btol\.com/i.test(c || "") && !/EBSCO9/i.test(c))) ? c : shortCover(c, sc);
 function seedCovers(bc) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/covers/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
 }
-// a cover link with the library's own Syndetics account in it works as it is; without an account of our own to put in the
-// short form's place, shortening it would lose the picture
-const mirrorCover = (c, sc) => !sc && /^https?:\/\/[^/]*syndetics\.com\/.*[?&]client=\w/i.test(c || "") ? c : shortCover(c, sc);
 function seedTags(bc) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/tags/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
 }
@@ -723,11 +724,20 @@ function repairMirror(bc, G) {
   if (DRY || !fs.existsSync(file)) return 0;
   const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
   let n = 0, tagged = [];
+  // the 12.18.26 cover repair blanked links that carry the library's own account when we have none for it (Newmarket,
+  // 92% of its covers): they are still in the copy of its own catalog
+  let own = null;
+  const m = MIRRORS[bc], rowsN = (d.rows || []).length;
+  if (!d.sc && !seed && m && rowsN && d.rows.filter(r => r[5] && !/\/1x1\.gif/i.test(r[5])).length < rowsN * 0.5) {
+    const strip = m.strip ? new RegExp(m.strip) : null;
+    own = new Map((publishedCopy(m.reader)?.rows || []).map(r => [m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), /\/1x1\.gif/i.test(r[5]) ? "" : mirrorCover(r[5], "")]).filter(x => x[1]));
+  }
   if (!d.sc && seed?.sc) { d.sc = seed.sc; n++; }
   for (const r of d.rows || []) {
     // the cover BiblioCommons gave a title wins: the catalog's own link is often one that loads nothing (Cincinnati's
     // 10-digit numbers, switched-off Content Cafe accounts)
-    const want = seed?.c?.[r[0]] || mirrorCover(r[5], d.sc);
+    if (/\/1x1\.gif/i.test(r[5] || "")) { r[5] = ""; n++; }
+    const want = seed?.c?.[r[0]] || mirrorCover(r[5], d.sc) || own?.get(r[0]) || "";
     if (want !== (r[5] || "")) { r[5] = want; n++; }
     const t = tags?.[r[0]], g = t ? mergeTags(r[8], t) : r[8];
     if (g !== r[8]) { tagged.push([r, r[8]]); r[8] = g; }
@@ -751,11 +761,11 @@ function repairMirror(bc, G) {
 const GUARD_COVER_DROP = +(process.env.GUARD_COVER_DROP || 0.05), GUARD_MIN_TITLES = +(process.env.GUARD_MIN_TITLES || 0.6);
 const GUARD_ACCEPT = readJson(new URL("./guard-accept.json", import.meta.url), {});
 function publishedCopy(slug) { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", slug + ".json.gz")))); } catch { return null; } }
-function coverShare(rows, sc) { if (!rows?.length) return 0; let n = 0; for (const r of rows) if (r[5] && shortCover(r[5], sc)) n++; return n / rows.length; }
+function coverShare(rows, sc) { if (!rows?.length) return 0; let n = 0; for (const r of rows) if (r[5] && mirrorCover(r[5], sc)) n++; return n / rows.length; }
 function guardCopy(slug, rows, sc, { old = publishedCopy(slug), titles = true } = {}) {
   if (!old?.rows?.length || !rows.length) return null;
   const oldSc = old.sc || sc, before = new Map();
-  for (const r of old.rows) { const c = r[5] && shortCover(r[5], oldSc); if (c && (String(r[5])[0] !== "~" || sc)) before.set(r[0], r[5]); }
+  for (const r of old.rows) { const c = r[5] && mirrorCover(r[5], oldSc); if (c && (String(r[5])[0] !== "~" || sc)) before.set(r[0], r[5]); }
   let kept = 0;
   if (before.size) for (const r of rows) if (!r[5] && before.has(r[0])) { r[5] = before.get(r[0]); kept++; }
   if (kept) log(`guard ${slug}: ${kept} titles kept the cover they had`);

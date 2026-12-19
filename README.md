@@ -61,6 +61,21 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   mirror with under 60% of the titles, is not published: the old copy stays and `status.json` "guard" says why. A
   deliberate drop goes through with a line in `guard-accept.json` (`{ "<slug>": "why" }`). Test: `node test/keep-better.mjs`.
 
+## One shared catalog, many libraries (12.19.26)
+Libraries of a consortium open the same catalog through their own address: Ohio's 36 profiles list the same 110,700 titles
+with the same shelf status, and each was read on its own. That was 61% of every Enterprise page and 35% of every Polaris
+page. `twins.json` lists such groups; one member is read and its copy fills the others (their own names, record links and
+covers stay). Rules, in `twins.mjs`:
+- Twins must list the same titles **and** agree about the shelf beyond chance. Many catalogs show every library the same
+  titles but its own branch's shelf status; those are always read on their own.
+- Every member is still read through its own address once every 30 days. If it no longer matches, it leaves the group
+  (`solo` in index.json) and is read on its own again.
+- If the member that is read starts failing, the next one takes over. Filled copies say `via` in index.json.
+- Find the groups again after new libraries arrive: `node twins.mjs <folder of published copies>`. Test: `test/twins.mjs`.
+
+A reader's plan step (counting formats) that runs out of its slice's time keeps the catalog's answers (`plan-tape.mjs`)
+and carries on next slice; it never asks the same question again.
+
 ## Capacity (measured 10.11.26 on GitHub-hosted runners; out of date since 11.10.26, see the weekly rotation above)
 - The library gateway allows an address about 480 requests, then answers 403 for about 3 minutes, then allows about 480 more (two cycles seen, no 429 or 5xx). Page size is capped at 25 titles whatever `limit` says, so a library costs about titles / 25 + 3 requests (Alameda: 25,393 titles = 1,018 requests).
 - A steady 1.1 requests/s (with 2 in flight; slow libraries like New York need 4 so latency does not cap the rate) copied Alameda in 15.5 minutes with no 403 at all, the same speed as bursting and waiting out blocks (1.2/s average). That is the default. The copier still waits out a block with one probe a minute if one happens.
@@ -127,8 +142,8 @@ Knobs (env): `LIB_GAP_SEC` 5, `SERVER_GAP_SEC` 2, `DAY_FACTOR` 2, `REFRESH_ANYTI
   a time. Since 12.3.26 the pace is the polite one below, no longer once a second per host. Before this the copier read 6 at a time, finished about 2 libraries per 15 minutes
   and 2 day refreshes took 4 to 8 days. First slice after: 19 libraries and 9,085 pages in 17.6 minutes.
 - A reader's plan step (counting formats, Vega year ranges) keeps to the slice's time budget too (12.18.26): a Vega
-  catalog asking 180 s between requests held a slice for 50 minutes and nothing was published. A plan cut short is
-  thrown away and redone next slice.
+  catalog asking 180 s between requests held a slice for 50 minutes and nothing was published. A plan cut short
+  carries on next slice from the answers it already has (12.19.26).
 - Each 15 minute slice starts with `git pull`, so a reader fix or a new mirror is used without restarting the run.
 - `retry.json` (`{ "<system>": "<date>" }`): libraries of that system that failed before the date start over. A stuck
   library is tried once more every 7 days.

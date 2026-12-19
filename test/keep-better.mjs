@@ -25,4 +25,8 @@ ok(guardCopy("b", many(50, "", "e"), "") === null, "blanking links that load not
 // 5) a good copy clears the flag; a first copy always publishes
 ok(guardCopy("a", many(100, "~9780000000001~~"), "cl") === null && !status.guard.a, "a good copy clears the flag");
 ok(guardCopy("new", [row("x", "")], "cl") === null, "a first copy always publishes");
+// 6) a library with no Syndetics client of its own whose covers are whole links (Enterprise): those are kept too
+put("ent", many(100, "https://secure.syndetics.com/index.aspx?isbn=9780000000001/MC.GIF&client=ohio"), "");
+rows = many(100, i => i < 50 ? "" : "https://secure.syndetics.com/index.aspx?isbn=9780000000001/MC.GIF&client=ohio");
+ok(guardCopy("ent", rows, "") === null && rows.every(r => r[5]), "whole cover links are kept without a Syndetics client");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

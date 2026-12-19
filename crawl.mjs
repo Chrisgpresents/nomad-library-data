@@ -15,6 +15,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import { makePolite, quietAt, parentKey } from "./polite.mjs";
 import { tapeFetch } from "./plan-tape.mjs";
+import { compare, stillTwin, leaders, OWN_DAYS } from "./twins.mjs";
 
 const SITE = process.env.SITE_BASE || "https://library.nomadovernormal.com";
 const GW = process.env.GATEWAY_BASE || "https://gateway.bibliocommons.com/v2/libraries";
@@ -590,7 +591,7 @@ async function finishLibrary(slug, st, name, index) {
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (!DRY) {
     writeAtomic(path.join(OUT, "snap", slug + ".json.gz"), gz);
-    index[slug] = { name: (name === slug || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) && st.libName ? st.libName : name, ...(st.rec ? { rec: st.rec, sys: st.sys, url: st.url || "" } : {}), finished, total: rows.length, bytes: gz.length, rawBytes: raw.length, expected: Object.values(st.fmts).reduce((n, v) => n + v.count, 0), pages: Object.values(st.fmts).reduce((n, v) => n + v.pages, 0) };
+    index[slug] = { name: (name === slug || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) && st.libName ? st.libName : name, ...(st.rec ? { rec: st.rec, sys: st.sys, url: st.url || "" } : {}), ...(index[slug]?.solo ? { solo: index[slug].solo } : {}), finished, total: rows.length, bytes: gz.length, rawBytes: raw.length, expected: Object.values(st.fmts).reduce((n, v) => n + v.count, 0), pages: Object.values(st.fmts).reduce((n, v) => n + v.pages, 0) };
   } else writeAtomic(path.join(OUT, "dry", slug + ".json.gz"), gz);
   return { result: "done", total: rows.length, bytes: gz.length };
 }
@@ -697,7 +698,7 @@ function coverShare(rows, sc) { if (!rows?.length) return 0; let n = 0; for (con
 function guardCopy(slug, rows, sc, { old = publishedCopy(slug), titles = true } = {}) {
   if (!old?.rows?.length || !rows.length) return null;
   const oldSc = old.sc || sc, before = new Map();
-  for (const r of old.rows) { const c = r[5] && shortCover(r[5], oldSc); if (c && (c[0] !== "~" || sc)) before.set(r[0], r[5]); }
+  for (const r of old.rows) { const c = r[5] && shortCover(r[5], oldSc); if (c && (String(r[5])[0] !== "~" || sc)) before.set(r[0], r[5]); }
   let kept = 0;
   if (before.size) for (const r of rows) if (!r[5] && before.has(r[0])) { r[5] = before.get(r[0]); kept++; }
   if (kept) log(`guard ${slug}: ${kept} titles kept the cover they had`);
@@ -753,6 +754,43 @@ function publishMirror(bc, rows, when = Date.now()) {
   return true;
 }
 
+// ---- one shared catalog, many libraries (twins.mjs, twins.json) -------------------------------------------------
+// The members of a group show the same titles with the same shelf status, so one is read and its copy fills the others.
+const TWINS = readJson(process.env.TWINS_FILE || new URL("./twins.json", import.meta.url), []);
+let twinOf = new Map();          // member -> the member that is read for it (set in main, once the index is loaded)
+const ownRead = id => index[id]?.own || index[id]?.finished || 0;
+async function fillTwins(leadId, rows, when) {
+  let n = 0;
+  for (const [id, lead] of twinOf) {
+    if (lead !== leadId || !index[id] || index[id].finished >= when || status.guard?.[id]?.of === when) continue;
+    await new Promise(r => setImmediate(r));   // 35 big copies in a row must not hold up the answers other lines wait for
+    const file = path.join(OUT, "snap", id + ".json.gz"), old = publishedCopy(id);
+    if (!old?.rows?.length || !old.rec) continue;
+    const out = rows.map(r => [...r]);
+    if (guardCopy(id, out, old.sc || "", { old })) { status.guard[id].of = when; continue; }   // not tried again with this same copy
+    const raw = `{"ver":${when},"finished":${when},"total":${out.length},"sc":${JSON.stringify(old.sc || "")},"rec":${JSON.stringify(old.rec)},"sys":${JSON.stringify(old.sys || "")}${noShelf(out) ? ',"na":1' : ""},"rows":[${out.map(r => JSON.stringify(r)).join(",")}]}`;
+    if (DRY) continue;
+    const gz = await new Promise((ok, no) => zlib.gzip(raw, { level: 9 }, (e, b) => e ? no(e) : ok(b)));
+    writeAtomic(file, gz);
+    index[id] = { ...index[id], own: ownRead(id), finished: when, total: out.length, bytes: gz.length, rawBytes: raw.length, via: leadId };
+    status.libraries[id] = { state: "copied", finished: when, total: out.length, name: index[id].name, via: leadId };
+    fs.rmSync(path.join(STATE, id + ".json"), { force: true });   // a half-read copy of its own is no longer needed
+    for (const bc of mirrorOf.get(id) || []) if (index[bc] || names.has(bc)) publishMirror(bc, out, when);
+    n++;
+  }
+  if (n) log(`twins: ${leadId} filled ${n} librar${n === 1 ? "y" : "ies"} on the same catalog`);
+  return n;
+}
+// a member that was just read through its own address: is it still the same shelf as the one that fills it?
+function checkTwin(id, rows) {
+  const lead = twinOf.get(id), other = lead && publishedCopy(lead)?.rows;
+  if (!other) return;
+  const c = compare(other, rows);
+  if (stillTwin(c)) return;
+  index[id].solo = Date.now(); twinOf.delete(id);
+  log(`::warning::twins: ${id} no longer shows the same shelf as ${lead} (titles ${(c.ids * 100).toFixed(0)}%, shelf ${c.shelf.toFixed(2)}); it is read on its own again`);
+}
+
 // ---- which libraries, in what order ------------------------------------------------------------
 async function wantedList() {
   try {
@@ -790,6 +828,8 @@ for (const [slug, e] of Object.entries(index)) if (!names.has(slug)) { names.set
 for (const [bc, m] of Object.entries(MIRRORS)) if (index[bc] || names.has(bc)) { urls.set(m.reader, m.url); if (!names.has(m.reader)) { names.set(m.reader, index[bc]?.name || names.get(bc) || bc); asked.set(m.reader, asked.get(bc) || 1); } }
 let candidates = (ONLY ? ONLY.split(",") : [...names.keys()]).map(s => MIRRORS[s]?.reader || s).filter((s, i, a) => !MIRRORS[s] && a.indexOf(s) === i);
 const queue = [], waiting = [];
+if (!ONLY) twinOf = leaders(TWINS, { index, broken: id => (status.libraries[id]?.attempts || 0) > 0 || /asked us not/.test(status.libraries[id]?.state || "") });
+let viaTwin = 0;
 const hostOf = id => id.slice(id.indexOf(".") + 1).split("_")[0];
 // A copy we already have is refreshed only during the catalog's night (REFRESH_ANYTIME=1 switches that off).
 // A library someone just asked for is copied right away, at the slower daytime pace.
@@ -814,6 +854,8 @@ for (const slug of candidates) {
     : !isReader(slug) && last < now - TOPUP_MS ? "topup"
     : full < now - stale ? "refresh" : null;
   if (!need) continue;
+  // filled by a neighbour's copy of the same shared catalog; read through its own address only once in OWN_DAYS
+  if (need === "refresh" && twinOf.has(slug) && ownRead(slug) > now - OWN_DAYS * 864e5) { viaTwin++; continue; }
   if (need === "refresh" && isReader(slug) && NIGHT_ONLY && !ONLY && !quietAt(hostOf(slug), now)) { asleep++; continue; }
   // A library that failed before its reader was fixed gets a clean start (retry.json: { "<system>": "<date of the fix>" }),
   // and a stuck one is tried once more every STUCK_RETRY_DAYS: catalogs move, come back and get repaired.
@@ -849,6 +891,7 @@ if (ROTATING) {
   log(`rotation: ${G.rot.refreshed} of ${Math.ceil(bcCopies.length / ROTATION_DAYS)} BiblioCommons copies topped today (${overdue} older than ${ROTATION_DAYS} days), ${G.rot.requests} of ${GW_DAY_MAX} gateway requests used, burst ${gwBurst()}`);
 }
 log(`${candidates.length} candidate libraries, ${queue.length} to work on (${queue.filter(q => q.need === "new").length} new, ${queue.filter(q => q.need === "topup").length} top-up, ${queue.filter(q => q.need === "refresh").length} refresh), ${waiting.length} waiting out a backoff, ${Object.keys(index).length} copied, budget ${(BUDGET_MS / 6e4).toFixed(0)} min, parallel ${PAR}`);
+if (viaTwin) log(`${viaTwin} libraries are filled by a neighbour's copy of the same shared catalog`);
 if (asleep || restingLibs) log(`${asleep} refreshes wait for their catalog's night, ${restingLibs} libraries are on a resting server`);
 // a library newly added to mirrors.json is filled at once from the reader copy that already exists (dated as that copy)
 let mirroredNow = 0;
@@ -858,6 +901,11 @@ if (!ONLY) for (const [bc, m] of Object.entries(MIRRORS)) {
     (status.mirrors?.[bc]?.state === "refused" && status.mirrors[bc].reader === m.reader && status.mirrors[bc].copy >= src.finished)) continue;
   try { publishMirror(bc, JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", m.reader + ".json.gz")))).rows, src.finished) && mirroredNow++; }
   catch (e) { log(`::warning::mirror ${bc}: could not read the copy of ${m.reader} (${cleanError(e.message)})`); }
+}
+// the same for twins: whoever is read for a group may already have a newer copy than the others
+for (const lead of new Set(twinOf.values())) if ([...twinOf].some(([id, l]) => l === lead && index[id].finished < index[lead].finished)) {
+  const d = publishedCopy(lead);
+  if (d?.rows) try { mirroredNow += await fillTwins(lead, d.rows, index[lead].finished); } catch (e) { log(`::warning::twins of ${lead}: not filled (${cleanError(e.message)})`); }
 }
 for (const bc of Object.keys(MIRRORS)) try { if (repairMirror(bc)) mirroredNow++; } catch (e) { log(`::warning::mirror ${bc}: not repaired (${cleanError(e.message)})`); }
 if (!queue.length) {
@@ -893,6 +941,7 @@ async function workOn(q) {
     r = isReader(slug) ? await crawlReader(slug, st) : await crawlLibrary(slug, st);
     if (r.result === "done") r = await finishLibrary(slug, st, name, index);
     if (r.result === "done") for (const bc of mirrorOf.get(slug) || []) if (index[bc] || names.has(bc)) publishMirror(bc, st.rows);
+    if (r.result === "done" && !DRY) { checkTwin(slug, st.rows); await fillTwins(slug, st.rows, index[slug].finished); }
   } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : e.declined ? { result: "declined" } : { result: "failed", error: e.message }; }
   const secs = ((Date.now() - t) / 1e3).toFixed(0);
   if (r.result === "done") {

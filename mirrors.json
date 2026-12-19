@@ -405,6 +405,11 @@
   "url": "https://pac.sno-isle.org/polaris/",
   "prefix": "S121C"
  },
+ "seattle": {
+  "reader": "polaris.spl.polarislibrary.com",
+  "url": "https://spl.polarislibrary.com/polaris/",
+  "prefix": "S246C"
+ },
  "wbrl": {
   "reader": "polaris.wbrl.polarislibrary.com",
   "url": "https://wbrl.polarislibrary.com/polaris/",

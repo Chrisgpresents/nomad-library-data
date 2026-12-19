@@ -584,7 +584,7 @@ async function finishLibrary(slug, st, name, index) {
   if (worse) return { result: "failed", error: "kept the published copy: " + worse };
   const finished = Date.now();
   // na: this catalog reports no shelf status at all (e.g. older LS2 PAC), so the page must not call everything checked out
-  const na = st.rec && rows.length > 50 && !rows.some(r => r[6]);
+  const na = st.rec && noShelf(rows);
   const extra = st.rec ? `,"rec":${JSON.stringify(st.rec)},"sys":${JSON.stringify(st.sys || "")}${na ? ',"na":1' : ""}` : "";
   const raw = `{"ver":${finished},"finished":${finished},"total":${rows.length},"sc":${JSON.stringify(st.sc || "")}${extra},"rows":[${rows.map(r => JSON.stringify(r)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
@@ -653,9 +653,17 @@ function shortCover(c, sc) {
 function seedCovers(bc) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/covers/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
 }
-// a published mirror copy whose titles lost their covers gets them back from the seed now, not at its next refresh
-function restoreCovers(bc) {
-  const seed = seedCovers(bc), file = path.join(OUT, "snap", bc + ".json.gz");
+function seedTags(bc) {
+  try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/tags/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
+}
+const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(","), ...before.split(",")].filter(Boolean))].join(",") : now;
+// not one title on the shelf in a whole copy: the catalog's lists carry no shelf status, so the page must not say
+// "checked out" about every title (Allegheny, San Francisco, San Mateo, Toledo...: nomad-library #110)
+const noShelf = rows => rows.length > 50 && !rows.some(r => r[6]);
+// a published mirror copy whose titles lost their covers or genre tags gets them back from the seed now, not at its
+// next refresh (Chicago waited 17 days for its 1,079 foreign films), and says so when it has no shelf status
+function repairMirror(bc) {
+  const seed = seedCovers(bc), tags = seedTags(bc), file = path.join(OUT, "snap", bc + ".json.gz");
   if (DRY || !fs.existsSync(file)) return 0;
   const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
   let n = 0;
@@ -665,12 +673,16 @@ function restoreCovers(bc) {
     // 10-digit numbers, switched-off Content Cafe accounts)
     const want = seed?.c?.[r[0]] || shortCover(r[5], d.sc);
     if (want !== (r[5] || "")) { r[5] = want; n++; }
+    const t = tags?.[r[0]], g = t ? mergeTags(r[8], t) : r[8];
+    if (g !== r[8]) { r[8] = g; n++; }
   }
+  if (!d.na && noShelf(d.rows || [])) { d.na = 1; n++; }
   if (!n) return 0;
+  d.ver = Date.now();   // visitors who have the old copy on their device get the repaired one; "finished" still says when the catalog was read
   const raw = JSON.stringify(d), gz = zlib.gzipSync(raw, { level: 9 });
   writeAtomic(file, gz);
   if (index[bc]) Object.assign(index[bc], { bytes: gz.length, rawBytes: raw.length });
-  log(`mirror ${bc}: ${n} cover links restored or repaired`);
+  log(`mirror ${bc}: ${n} covers, genre tags or flags restored`);
   return n;
 }
 // ---- keep the better copy (Chris, 12.18.26: "we can't have that. We have to make sure we keep the library maintained")
@@ -706,7 +718,7 @@ function publishMirror(bc, rows, when = Date.now()) {
   // underneath often has no subjects in its result list, so a title keeps every tag it had before (the last copy,
   // or seed/tags/<slug>.json.gz, saved from the last BiblioCommons copies on 12.2.26) and adds whatever is new.
   const oldTags = new Map((old?.rows || []).filter(r => r[8]).map(r => [r[0], r[8]]));
-  try { for (const [id, t] of Object.entries(JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/tags/${bc}.json.gz`, import.meta.url)))))) oldTags.set(id, [oldTags.get(id), t].filter(Boolean).join(",")); } catch {}
+  for (const [id, t] of Object.entries(seedTags(bc) || {})) oldTags.set(id, [oldTags.get(id), t].filter(Boolean).join(","));
   // covers: BiblioCommons gave nearly every title a Syndetics cover; the catalog underneath often shows none (Sierra's
   // /bookjacket proxy, catalogs without a cover subscription for discs). A title keeps the cover it had (the last copy,
   // or seed/covers/<slug>.json.gz, saved 12.18.26 from the 12.1.26 BiblioCommons copies: 9 switched libraries had lost
@@ -714,7 +726,6 @@ function publishMirror(bc, rows, when = Date.now()) {
   const seed = seedCovers(bc), oldCovers = new Map(Object.entries(seed?.c || {}));
   const sc = old?.sc || seed?.sc || "";
   for (const r of old?.rows || []) { const c = shortCover(r[5], sc); if (c) oldCovers.set(r[0], c); }
-  const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(","), ...before.split(",")].filter(Boolean))].join(",") : now;
   // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
   const strip = m.strip ? new RegExp(m.strip) : null;
   const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; x[5] = seed?.c?.[id] || shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
@@ -732,7 +743,7 @@ function publishMirror(bc, rows, when = Date.now()) {
   }
   if (!DRY && guardCopy(bc, out, sc, { old })) return false;
   const now = when;
-  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
+  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])}${noShelf(out) ? ',"na":1' : ""},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (DRY) { writeAtomic(path.join(OUT, "dry", bc + ".json.gz"), gz); return; }
   writeAtomic(file, gz);
@@ -848,7 +859,7 @@ if (!ONLY) for (const [bc, m] of Object.entries(MIRRORS)) {
   try { publishMirror(bc, JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, "snap", m.reader + ".json.gz")))).rows, src.finished) && mirroredNow++; }
   catch (e) { log(`::warning::mirror ${bc}: could not read the copy of ${m.reader} (${cleanError(e.message)})`); }
 }
-for (const bc of Object.keys(MIRRORS)) try { if (restoreCovers(bc)) mirroredNow++; } catch (e) { log(`::warning::mirror ${bc}: covers not restored (${cleanError(e.message)})`); }
+for (const bc of Object.keys(MIRRORS)) try { if (repairMirror(bc)) mirroredNow++; } catch (e) { log(`::warning::mirror ${bc}: not repaired (${cleanError(e.message)})`); }
 if (!queue.length) {
   for (const s of waiting) status.libraries[s] = { ...status.libraries[s], state: "waiting after failures" };
   writeStatus(0); log("nothing to do right now"); process.exit(mirroredNow ? 0 : 3);

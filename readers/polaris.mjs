@@ -218,7 +218,7 @@ async function partsOf(lib, f, ctx) {
   if ((!parts.length || (f === "b" && parts.every((p) => /^TOM=bdv$/i.test(p.lim)))) && TERM[f]) {
     const term = TERM[f];
     const r = await results(lib, "TOM=*", 1, ctx, true, "PD", term);
-    const icons = r.html.split(/<div class="search__position">/).slice(1).map((x) => (x.match(ICON) || [])[1] || "");
+    const icons = r.html.split(ROW).slice(1).map((x) => (x.match(ICON) || [])[1] || "");
     const share = icons.length ? icons.filter((a) => iconFormat(a) === f).length / icons.length : 0;
     if (r.total && share >= 0.2) {
       parts.push({ lim: "TOM=*", term, keep: f, sort: "PD", pages: Math.ceil(r.total / PAGE), count: Math.round(r.total * share * (f === "b" ? 1 : 0.6)) });   // "dvd" and "video game" also find books and soundtracks, more so on older pages than on page 1
@@ -246,8 +246,10 @@ const text = (s) => dec(s.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 const PLAT = [[/nintendo switch 2|switch 2/i, "Switch 2"], [/switch/i, "Switch"], [/playstation ?5|\bps5\b/i, "PS5"], [/playstation ?4|\bps4\b/i, "PS4"], [/playstation ?3|\bps3\b/i, "PS3"],
   [/xbox series/i, "Xbox Series X"], [/xbox one/i, "Xbox One"], [/xbox 360/i, "Xbox 360"], [/\bwii u\b/i, "Wii U"], [/\bwii\b/i, "Wii"], [/\b3ds\b/i, "3DS"], [/\bnintendo ds\b/i, "DS"], [/\bpc\b|windows/i, "PC"]];
 
+// one result on the page: the usual wrapper, or Baltimore County's own theme (16,329 DVDs, read as 0 until 12.19.26)
+const ROW = /<div class="search__position">|<div class="content-module" id="__pos-\d+">/;
 function splitTitle(raw) {
-  let t = raw.replace(/\s*\[[^\]]*\]/g, "").replace(/\s+\/\s.*$/, "").replace(/\s*\/$/, "").trim();
+  let t = raw.replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\((?:dvd|blu-?ray(?: disc)?|4k(?: uhd| ultra hd)?)\)\s*$/i, "").replace(/\s+\/\s.*$/, "").replace(/\s*\/$/, "").trim();
   let sub = "";
   const i = t.search(/\s:\s|:\s/);
   if (i > 2) { sub = t.slice(i).replace(/^\s*:\s*/, ""); t = t.slice(0, i); }
@@ -271,7 +273,7 @@ export async function page(lib, task, n, ctx) {
   for (const p of parts) { if (local <= p.pages) { part = p; break; } local -= p.pages; }
   if (!part) return [];
   const { html } = await results(lib, part.lim, local, ctx, false, part.sort || "PD", part.term || "*");
-  const blocks = html.split(/<div class="search__position">/).slice(1);
+  const blocks = html.split(ROW).slice(1);
   const rows = [];
   for (const b of blocks) {
     const cn = b.match(/title\.aspx\?[^"]*?\bcn=(\d+)/i);

@@ -167,3 +167,12 @@ test("a library that moved to Vega is noticed on the first request", async () =>
   await assert.rejects(R.plan(R.libFromUrl("https://catalog.forsythpl.org/polaris/"), ctx), /moved to another catalog/);
   assert.equal(ctx.calls.length, 1);
 });
+
+test("Baltimore County's own page theme is read, with '(DVD)' taken off the titles", async () => {
+  const R = await load();
+  const own = (cn, title) => block(cn, title, "d", 2026).replace('<div class="search__position">', `<div class="content-module" id="__pos-${cn}">`);
+  const ctx = pac(menu([["TOM=dvd", "DVD"]]), (limit, term) => limit === "TOM=dvd" ? list(150, [own(31, "HEAT (DVD)"), own(32, "Us (2019)")]) : limit === "TOM=*" ? EVERYTHING : list(0, []));
+  const lib = R.libFromUrl("https://catalog.bcpl.lib.md.us/polaris/"), plan = await R.plan(lib, ctx);
+  const rows = await R.page(lib, plan.find((t) => t.f === "d"), 1, ctx);
+  assert.deepEqual(rows.map((r) => [r.id, r.title, r.disc, r.avail]), [["31", "HEAT", 2026, 1], ["32", "Us (2019)", 2026, 1]]);
+});

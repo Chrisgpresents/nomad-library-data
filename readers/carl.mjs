@@ -46,6 +46,13 @@ export async function plan(lib, ctx) {
   const total = d.totalHits || 0;
   // one entry; page() returns both DVD and Blu-ray rows from the same stream (rows carry their own f)
   if (total) out.push({ f: "d", pages: Math.ceil(total / PAGE), count: total, q: "dvd", note: "rows include f:b too" });
+  // Los Angeles files Blu-rays without the word "dvd" anywhere (5 of them in a copy of 38,588, nomad-library #19): when
+  // the word "blu-ray" finds titles that "blu-ray dvd" doesn't, its list is read too (the copier skips repeats)
+  const blu = await search(lib, ctx, "blu-ray", 0, 20), bn = blu.totalHits || 0;
+  if (bn && (blu.resources || []).some(r => kind(r.format) === "b")) {
+    const both = (await search(lib, ctx, "blu-ray dvd", 0, 1)).totalHits || 0;
+    if (bn - both > Math.max(20, bn * 0.05)) out.push({ f: "b", pages: Math.ceil(bn / PAGE), count: bn, q: "blu-ray" });
+  }
   const g = await search(lib, ctx, "video game", 0, 20);
   const gn = (g.resources || []).filter(r => kind(r.format, r.shortTitle) === "g").length;
   if (gn >= 3) out.push({ f: "g", pages: Math.ceil((g.totalHits || 0) / PAGE), count: g.totalHits || 0, q: "video game" });
@@ -62,6 +69,7 @@ export async function page(lib, task, n, ctx) {
     const f = kind(r.format, r.shortTitle);
     if (!f) continue;
     if (task.f === "g" ? f !== "g" : f === "g") continue;
+    if (task.f === "b" && f !== "b") continue;
     const year = parseInt(r.publicationDate && r.publicationDate.publicationDate, 10) || 0;
     const avail = (r.holdingsInformations || []).some(h => h.onshelf && !h.hideFromPublic) ? 1 : 0;
     rows.push({

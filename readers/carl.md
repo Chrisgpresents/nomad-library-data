@@ -6,3 +6,4 @@ Quirks: no match-all query and no format qualifier; "dvd" keyword catches every 
 Page size: 50 (200 honoured but time scales; 1000 hangs). /search takes 0.1-0.4 s per request. Covers are not in the JSON (cover ""), holds not given (0). avail = any holding onshelf.
 Record link: `{base}/#section=resource&resourceid={id}` (unverified in a browser).
 Measured (rows are "dvd" hits, so counts overstate discs a little): Loudoun 19,625 hits, 393 req, 0.1 s; LAPL 42,508, 851 req, 0.3 s 0.3 s; Volusia 34,417, 689 req, 0.1 s. Lima = lima.tlcdelivers.com (9,908 "dvd" hits).
+Blu-rays (12.19.26): at LAPL "blu-ray" has 196 hits, 41 of them also under "dvd"; the rest were never copied. plan() compares the two counts and reads the "blu-ray" list too when it holds more.

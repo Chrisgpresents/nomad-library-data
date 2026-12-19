@@ -65,3 +65,20 @@ test("Blu-rays that a search for dvd doesn't find are read from their own list; 
   const lo = await run({ dvd: 19625, "blu-ray": 2100, "blu-ray dvd": 2100 });
   assert.equal(lo.p.some((t) => t.f === "b"), false);
 });
+
+test("discs filed as just \"Video Recording\" are told apart by their shelf (New Braunfels)", async () => {
+  const rec = (id, shortTitle, extent, ...shelves) => ({ id, rtype: 1, format: "Video Recording", shortTitle, extent, publicationDate: { publicationDate: "2023" },
+    holdingsInformations: shelves.map(([collectionName, shelfLocation]) => ({ collectionName, shelfLocation, hideFromPublic: false })) });
+  const resources = [
+    rec(1, "Blue bloods. Season 13", "6 videodiscs (902 minutes)", ["DVD SERIES", "DVD SER BLU S13"]),
+    rec(2, "Boardwalk empire. Season 5", "3 videodiscs", ["BLU-RAY SERIES", "BLU SER BOA S5"]),
+    rec(3, "Bohemian Rhapsody", "1 videodisc", ["DVD", "DVD BOH"], ["DVD", "DVD BOH"], ["BLU-RAY", "BLU BOH"]),
+    rec(4, "An old tape", "1 videocassette (VHS)", ["VIDEO", "V OLD"]),
+    rec(5, "The hating game [dvd videorecording]", "", ["", "PN1997"]),
+    rec(6, "Bombshell", "1 Blu-ray disc (75 minutes)", ["FILM", "F BOM"]),
+    rec(7, "Lecture", "1 online resource", ["WEB", ""]),
+  ];
+  const ctx = { log() {}, async fetch() { return { ok: true, status: 200, async text() { return JSON.stringify({ totalHits: 7, resources }); } }; } };
+  const rows = await page(libFromUrl("https://nbpl.tlcdelivers.com/"), { f: "d", q: "dvd" }, 1, ctx);
+  assert.deepEqual(rows.map((r) => [r.id, r.f]), [["1", "d"], ["2", "b"], ["3", "d"], ["5", "d"], ["6", "b"]]);
+});

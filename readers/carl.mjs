@@ -37,6 +37,19 @@ function kind(fmt, title = "") {
   if (/software|cd-?rom|computer|electronic/i.test(f) && GAME_NOTE.test(title)) return "g";
   return "";
 }
+// New Braunfels, Oberlin and Calloway County file most discs as just "Video Recording" (12.19.26: 1,039 of New Braunfels'
+// 10,832 were kept). The shelf says which: collection "BLU-RAY SERIES", shelf mark "BLU BOB"; "DVD SER BLU S13" is Blue Bloods.
+function kindOf(r) {
+  const f = kind(r.format, r.shortTitle);
+  if (f || !/^video ?recordings?$/i.test(String(r.format || "").trim())) return f;
+  const copies = (r.holdingsInformations || []).filter(h => !h.hideFromPublic), where = h => (h.collectionName || "") + " | " + (h.shelfLocation || "");
+  const about = (r.extent || "") + " " + (r.shortTitle || ""), all = about + " " + copies.map(where).join(" ");
+  const blu = copies.filter(h => /blu-?ray/i.test(where(h)) || /^\s*blu\b/i.test(h.shelfLocation || "")).length;
+  if (/blu-?ray/i.test(about) || (blu && blu * 2 >= copies.length)) return "b";
+  if (/\bdvds?\b/i.test(all)) return "d";
+  if (/vhs|video ?cassette|online|streaming/i.test(all)) return "";
+  return /dis[ck]/i.test(about) ? "d" : "";
+}
 
 // Disc search term: LS2 PAC has no "match all" or format qualifier; "dvd" hits every DVD/Blu-ray (subject
 // "DVDs"/"Blu-ray DVDs" + call number). Each resource carries its own `format`, so we classify per row.
@@ -49,7 +62,7 @@ export async function plan(lib, ctx) {
   // Los Angeles files Blu-rays without the word "dvd" anywhere (5 of them in a copy of 38,588, nomad-library #19): when
   // the word "blu-ray" finds titles that "blu-ray dvd" doesn't, its list is read too (the copier skips repeats)
   const blu = await search(lib, ctx, "blu-ray", 0, 20), bn = blu.totalHits || 0;
-  if (bn && (blu.resources || []).some(r => kind(r.format) === "b")) {
+  if (bn && (blu.resources || []).some(r => kindOf(r) === "b")) {
     const both = (await search(lib, ctx, "blu-ray dvd", 0, 1)).totalHits || 0;
     if (bn - both > Math.max(20, bn * 0.05)) out.push({ f: "b", pages: Math.ceil(bn / PAGE), count: bn, q: "blu-ray" });
   }
@@ -66,7 +79,7 @@ export async function page(lib, task, n, ctx) {
   const rows = [];
   for (const r of d.resources || []) {
     if (r.rtype && r.rtype !== 1) continue;
-    const f = kind(r.format, r.shortTitle);
+    const f = kindOf(r);
     if (!f) continue;
     if (task.f === "g" ? f !== "g" : f === "g") continue;
     if (task.f === "b" && f !== "b") continue;

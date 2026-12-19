@@ -52,9 +52,13 @@ async function form(lib, ctx) {
   const opts = [...sel.matchAll(/<option[^>]*value="?([^">]*)"?[^>]*>([^<]*)/gi)].map((m) => ({ v: m[1].trim(), l: dec(m[2]) })).filter((o) => o.v && o.v !== "-");
   const out = { b: [], d: [], g: [], labels: opts, title: dec(t.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "") };
   for (const o of opts) { const f = kind(o.l); if (f) out[f].push(menu + o.v); }
+  // no DVD type at all, only one for every kind of video ("VIDEO/MOVIES" at East Orange, "PROJ MEDIUM" at the 49-99 system
+  // around Stockton: 36,471 titles): that list is read, and a title counts when its copies say DVD or Blu-ray
+  if (!out.d.length) { out.d = opts.filter((o) => ANY_VIDEO.test(o.l)).map((o) => menu + o.v); out.mixed = out.d.length > 0; }
   FORM.set(lib.id, out);
   return out;
 }
+const ANY_VIDEO = /^(videos?|movies?|films?|video ?\/ ?(movies?|films?)|(movies?|films?) ?\/ ?videos?|videorecordings?|proj(ected)?\.? ?(medium|media)|visual materials?)$/i;
 // "DVD", "DVDs", "Adult DVD", "Blu Ray", "BLU-RAY", "4K UHD", "Video Game", "VIDEO GAME". Not "E-VIDEO", "Downloadable
 // Video", "VHS", "VIDEO/FILM" (MARINet: local VHS and 16 mm), "Book/DVD", "Audiobook on DVD", "CD-ROM", "Toys".
 export function kind(label) {
@@ -106,14 +110,16 @@ const MAXY = new Date().getFullYear() + 1;
 const year = (s) => { for (const m of String(s).matchAll(/(?<![\d-])(1[89]\d\d|20\d\d)(?![\d-])/g)) if (+m[1] >= 1900 && +m[1] <= MAXY) return +m[1]; return 0; };
 
 export function splitTitle(raw) {
-  let t = dec(raw).replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\((?:dvd|blu-? ?ray|bluray|4k[^)]*|video ?game|[^)]*videorecording)[^)]*\)/gi, "").replace(/\s+\/\s.*$/, "").replace(/\s*\/\s*$/, "").replace(/\s+/g, " ").trim();
+  let t = dec(raw).replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\(motion picture[^)]*\)/gi, "").replace(/\s*\((?:dvd|blu-? ?ray|bluray|4k[^)]*|video ?game|[^)]*videorecording)[^)]*\)/gi, "").replace(/\s+\/\s.*$/, "").replace(/\s*\/\s*$/, "").replace(/\s+/g, " ").trim();
   let sub = "";
   const i = t.search(/\s:\s|:\s/);
   if (i > 1) { sub = t.slice(i).replace(/^\s*:\s*/, ""); t = t.slice(0, i); }
   return [t.replace(/[\s.,;:=/]+$/, ""), sub.replace(/[\s.,;:=/]+$/, "")];
 }
 
-export function rowsOf(t, f) {
+// mixed: a list of every kind of video, so a title needs a sign that it is a disc
+const DISC = /dvd|blu-? ?ray|video ?dis[ck]/i;
+export function rowsOf(t, f, mixed = false) {
   const rows = [], seen = new Set();
   for (const b of blocks(t)) {
     const id = b.match(ID)?.[1];
@@ -132,6 +138,7 @@ export function rowsOf(t, f) {
     const media = [...b.matchAll(/briefcitMedia[\s\S]{0,200}?(?:alt="([^"]*)"|>\s*([^<\s][^<]*)<)/gi)].map((m) => m[1] || m[2] || "").join(" ");
     const calls = items.map((c) => c.slice(0, -1).join(" ")).join(" ");
     const hay = [raw, detail, media, calls].join(" ");
+    if (mixed && !DISC.test(hay)) continue;   // a tape, a 16 mm film, a streaming title
     const disc = year(detail) || year(b.match(/<b>\s*((?:1[89]|20)\d\d)\s*<\/b>/)?.[1] || "");
     let cover = (b.match(/<img[^>]*src="(https?:\/\/[^"]*(?:syndetics|contentcafe|chilifresh|amazon|googleusercontent|books\.google|bookcover|jacket|covers?\.)[^"]*)"/i) || [])[1] || "";
     // skins that show the library's own /bookjacket proxy wrap it in a link to the Syndetics cover (Allegheny,
@@ -187,6 +194,7 @@ export async function plan(lib, ctx) {
       ctx.log(`  sierra ${lib.host}: m=${m} list stops at ${c.count}; read in ${sl.length} year slices = ${sl.reduce((a, p) => a + p.count, 0)} titles (records with no year are not reachable this way)`);
       parts.push(...sl);
     }
+    if (f === "d" && fm.mixed) for (const p of parts) p.mixed = 1;
     if (parts.length) out.push({ f, pages: parts.reduce((a, p) => a + p.pages, 0), count: parts.reduce((a, p) => a + p.count, 0), parts });
   }
   if (!out.length) ctx.log(`  sierra ${lib.host}: no DVD, Blu-ray or game type in the m= menu: ${fm.labels.map((o) => o.v + "=" + o.l).join(", ")}`);
@@ -200,7 +208,7 @@ export async function page(lib, task, n, ctx) {
   if (!part) return [];
   const t = await getText(ctx, listUrl(lib, part, (local - 1) * part.per + 1));
   if (!isList(t)) throw new Error("sierra: page " + n + " did not answer a result list (" + t.length + " bytes)");
-  const rows = rowsOf(t, task.f);
+  const rows = rowsOf(t, task.f, !!part.mixed);
   // Cincinnati's list shows a disc's UPC cut to its first 10 digits in the isbn slot ("isbn=8839298466" for UPC
   // 883929846672): Syndetics answers a blank for it. A real ISBN-10 passes its check digit; for one that fails, the
   // record page's "Standard No." holds the whole UPC (12.18.26: 3,542 Cincinnati discs had title cards for this).

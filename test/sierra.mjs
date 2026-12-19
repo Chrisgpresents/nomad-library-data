@@ -240,3 +240,15 @@ test("Pima County: the disc types sit in another menu; a catalog that ignores it
   assert.ok(good.calls.some((c) => c.includes("&f=p&SORT=D")));
   await assert.rejects(R.plan(R.libFromUrl("https://other.example.gov/search/X"), ctxWith("")), /ignores its own format menu/);
 });
+
+test("only one type for every kind of video: titles whose copies say DVD or Blu-ray are kept (East Orange, 49-99 system)", async () => {
+  const R = await load();
+  const form = `<html><title>EO</title><select name="m"><option value="">ANY</option><option value="a">PRINTED MATL</option><option value="g">VIDEO/MOVIES</option></select></html>`;
+  const row = (i, title, call) => `<tr class="briefcitRow"><td><a name='anchor_${i}'></a><input type="checkbox" name="save" value="b100000${i}"><a href="/search/X/frameset&FF=X*&${i}">${title}</a><br>Studio, c2022.
+<table class="bibItems">${call ? `<tr class="bibItemsEntry"><td>Main Media</td><td>${call}</td><td>CHECK SHELF</td></tr>` : ""}</table></td></tr>`;
+  const list = `KEYWORDS (1-5 of 5) entries 1-5` + [row(1, "Zootopia 2 (Motion picture : 2026)", "XDVD ZOO"), row(2, "The Batman [blu-ray videorecording]", "DVD BAT"), row(3, "Old tape", "VIDEO OLD"), row(4, "Kanopy film", ""), row(5, "Umma", "DVDNF UMM")].join("");
+  const ctx = { log() {}, async fetch(url) { return { status: 200, ok: true, async text() { return /SEARCH=|browse/.test(url) ? list : form; } }; } };
+  const lib = R.libFromUrl("https://eoran.iii.com/search/X"), plan = await R.plan(lib, ctx);
+  assert.deepEqual(plan.map((t) => [t.f, t.count, t.parts[0].m, t.parts[0].mixed]), [["d", 5, "g", 1]]);
+  assert.deepEqual((await R.page(lib, plan[0], 1, ctx)).map((r) => [r.id, r.f, r.title, r.avail]), [["b1000001", "d", "Zootopia 2", 1], ["b1000002", "b", "The Batman", 1], ["b1000005", "d", "Umma", 1]]);
+});

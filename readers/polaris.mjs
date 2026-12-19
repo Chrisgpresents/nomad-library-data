@@ -33,8 +33,11 @@ async function baseOf(lib, ctx) {
   for (const b of alts) {
     try {
       const res = await ctx.fetch(b + "/search/default.aspx?" + ctxQ(lib) + "type=Advanced", { redirect: "manual", headers: { accept: "text/html" } });
-      if (res.status === 200 && isPac(res, await res.text())) { found = b; break; }
-    } catch { /* not here: try the other address */ }
+      const html = await res.text();
+      if (res.status === 200 && isPac(res, html)) { found = b; break; }
+      // Forsyth County left Polaris for Vega: every old address shows the new site, and was asked 18 times for nothing
+      if (/<title>\s*Vega Discover/i.test(html)) throw Object.assign(new Error("the library moved to another catalog (Vega Discover)"), { permanent: true, moved: true });
+    } catch (e) { if (e.moved || e.resting || e.budget) throw e; /* not here: try the other address */ }
   }
   if (found !== lib.base) ctx.log(`  polaris ${lib.host}: the catalog answers at ${found}, not ${lib.base}`);
   BASES.set(lib.id, found);

@@ -160,3 +160,10 @@ test("shelf status: brackets in the label, the library's own copies first, the s
   const d = (await R.plan(lib, ctx)).find((t) => t.f === "d");
   assert.deepEqual((await R.page(lib, d, 1, ctx)).map((r) => r.avail), [1, 0, 1, 0]);
 });
+
+test("a library that moved to Vega is noticed on the first request", async () => {
+  const R = await load();
+  const ctx = pac("", () => ""); ctx.fetch = async (u) => { ctx.calls.push(u); return { status: 200, ok: true, url: u, headers: { get: () => null, getSetCookie: () => [] }, async text() { return "<html><head><title>Vega Discover</title></head></html>"; } }; };
+  await assert.rejects(R.plan(R.libFromUrl("https://catalog.forsythpl.org/polaris/"), ctx), /moved to another catalog/);
+  assert.equal(ctx.calls.length, 1);
+});

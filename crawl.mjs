@@ -705,6 +705,9 @@ function shortCover(c, sc) {
 function seedCovers(bc) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/covers/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
 }
+// a cover link with the library's own Syndetics account in it works as it is; without an account of our own to put in the
+// short form's place, shortening it would lose the picture
+const mirrorCover = (c, sc) => !sc && /^https?:\/\/[^/]*syndetics\.com\/.*[?&]client=\w/i.test(c || "") ? c : shortCover(c, sc);
 function seedTags(bc) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`./seed/tags/${bc}.json.gz`, import.meta.url)))); } catch { return null; }
 }
@@ -724,7 +727,7 @@ function repairMirror(bc, G) {
   for (const r of d.rows || []) {
     // the cover BiblioCommons gave a title wins: the catalog's own link is often one that loads nothing (Cincinnati's
     // 10-digit numbers, switched-off Content Cafe accounts)
-    const want = seed?.c?.[r[0]] || shortCover(r[5], d.sc);
+    const want = seed?.c?.[r[0]] || mirrorCover(r[5], d.sc);
     if (want !== (r[5] || "")) { r[5] = want; n++; }
     const t = tags?.[r[0]], g = t ? mergeTags(r[8], t) : r[8];
     if (g !== r[8]) { tagged.push([r, r[8]]); r[8] = g; }
@@ -782,13 +785,13 @@ function publishMirror(bc, rows, when = Date.now()) {
   // every cover, Allegheny 60,685 of them).
   const seed = seedCovers(bc), oldCovers = new Map(Object.entries(seed?.c || {}));
   const sc = old?.sc || seed?.sc || "";
-  for (const r of old?.rows || []) { const c = shortCover(r[5], sc); if (c) oldCovers.set(r[0], c); }
+  for (const r of old?.rows || []) { const c = mirrorCover(r[5], sc); if (c) oldCovers.set(r[0], c); }
   // strip: what the catalog puts in front of its record number (Sierra: "b1935053" is BiblioCommons' S170C1935053)
   const strip = m.strip ? new RegExp(m.strip) : null;
   // own: the same library under an old id of ours (it switched Encore off, its classic catalog is read now:
   // nomad-library #29), so its rows, covers and record links are taken as they are
   const own = isReader(bc);
-  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; if (!own) x[5] = seed?.c?.[id] || shortCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
+  const out = rows.map(r => { const id = m.prefix + (strip ? String(r[0]).replace(strip, "") : r[0]), x = [id, ...r.slice(1)]; if (!own) x[5] = seed?.c?.[id] || mirrorCover(x[5], sc) || oldCovers.get(id) || ""; if (!x[7]) x[7] = oldHolds.get(id) || 0; x[8] = mergeTags(x[8], oldTags.get(id)); return x; });
   // The first switch from a gateway copy must prove itself: the catalog has to hold the titles BiblioCommons listed,
   // under the same record numbers, and be about the same size (a whole consortium is not one member library's shelf).
   // A catalog that fails keeps the old copy, and status.json says why. Later refreshes of a proven mirror skip this.

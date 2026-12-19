@@ -621,7 +621,7 @@ const nameField = n => n && !/^[a-z0-9.-]+\.[a-z]{2,}(_.*)?$/i.test(n) ? `,"name
 // Too few films with an IMDb rating means the list is full of books or music. IMDb's titles here are English, so a German
 // or Spanish shelf matches fewer (published ones: 25 to 39%, books: 5 to 7%); Reutlingen's 18,525 titles were read and
 // thrown away 10 times at 18% (12.19.26).
-const NOT_ENGLISH = /^open\.|\.lmscloud\.net(_.*)?$|\.(de|at|ch|li|es|cat|fr|it|nl|be|se|no|dk|fi|is|ee|lv|lt|pl|cz|sk|hu|pt|jp|qc\.ca)(_.*)?$/;
+const NOT_ENGLISH = /^open\.|\.biblio\.|\.lmscloud\.net(_.*)?$|\.(de|at|ch|li|es|cat|fr|it|nl|be|se|no|dk|fi|is|ee|lv|lt|pl|cz|sk|hu|pt|jp|gr|qc\.ca)(_.*)?$/;
 const ratedFloor = slug => NOT_ENGLISH.test(slug) ? 0.12 : 0.25;
 async function finishLibrary(slug, st, name, index) {
   const rows = st.rows, fake = dropFalseGames(rows);

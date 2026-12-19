@@ -62,12 +62,13 @@ export async function libraryName(lib, ctx) {
 const LIKE = ["%DVD%", "%BLU%", "%BD%", "%BR%", "%VID%", "%GAME%", "%MOV%", "%FILM%", "%DVR%", "%4K%", "%UHD%", "%CONSOLE%"];
 function kind(code, name) {
   const s = (code + " " + (name || "")).toLowerCase();
-  if (/board|card game|table ?top|puzzle|vhs|cassette|book|audio|music|\bcd\b|kit|equipment|player|projector|console only|laptop|hotspot|launchpad|playaway/.test(s) && !/video ?game/.test(s)) return "";
-  if (/video ?game|\bgames?\b.*(switch|xbox|playstation|ps\d|wii|nintendo)|(switch|xbox|playstation|wii|nintendo)/.test(s)) return "g";
+  if (/board|card game|table ?top|puzzle|vhs|[ck]assette|book|buch|b[üu]cher|livre|mi[ck]rofilm|audio|music|\bcd\b|kit|equipment|player|projector|console only|laptop|hotspot|launchpad|playaway/.test(s) && !/video ?game/.test(s)) return "";
+  if (/konsolenspiel|jeux? vid[ée]o|videojuego|video ?game|\bgames?\b.*(switch|xbox|playstation|ps\d|wii|nintendo)|(switch|xbox|playstation|wii|nintendo)/.test(s)) return "g";
   if (/blu|\bbd\b|\bbr\b|bluray|4k|uhd/.test(s)) return "b";
   if (/dvd|video|movie|film|\bdvr\b/.test(s)) return "d";
   return "";
 }
+const MAX_TYPES = 70;   // small requests, one per item type (Cumbria has about 50)
 const TYPES = new Map();
 async function types(lib, ctx) {
   if (TYPES.has(lib.id)) return TYPES.get(lib.id);
@@ -80,6 +81,16 @@ async function types(lib, ctx) {
     const it = list[0];
     found.set(it.item_type_id, kind(it.item_type_id, it._strings?.item_type_id?.str));
     ctx.log(`  koha ${lib.host}: item type ${it.item_type_id} "${it._strings?.item_type_id?.str || ""}" -> ${found.get(it.item_type_id) || "skipped"}`);
+  }
+  // codes that say nothing ("41" = "DVD jeune" at Saint-Eustache, "FREE_MED" = "Non Fiction DVDs" in Cumbria): walk through
+  // every item type once and go by its name
+  if (![...found.values()].some(Boolean)) for (let i = 0; i < MAX_TYPES; i++) {
+    const { list } = await api(lib, "/public/items?_per_page=1" + (found.size ? "&q=" + enc({ item_type_id: { "-not_in": [...found.keys()] } }) : ""), ctx, "+strings");
+    const it = list[0];
+    if (!it || it.item_type_id == null || found.has(it.item_type_id)) break;
+    const name = it._strings?.item_type_id?.str || "";
+    found.set(it.item_type_id, kind("", name));
+    if (found.get(it.item_type_id)) ctx.log(`  koha ${lib.host}: item type ${it.item_type_id} "${name}" -> ${found.get(it.item_type_id)}`);
   }
   const out = { b: [], d: [], g: [] };
   for (const [c, f] of found) if (f) out[f].push(c);

@@ -84,3 +84,18 @@ test("API turned off: a permanent error, no retries, no search pages", async () 
   await assert.rejects(plan(libFromUrl("https://koha.example.org/"), ctx), (e) => e.permanent && /RESTPublicAPI/.test(e.message));
   assert.ok(ctx.calls.every((c) => c.url.includes("/api/v1/")));
 });
+
+test("item type codes that say nothing are found by their names (Saint-Eustache, Cumbria)", async () => {
+  const types = [["11", "Livre jeune"], ["12", "Livre + DVD"], ["41", "DVD jeune"], ["42", "Jeux vidéo"], ["FREE_MED", "Non Fiction DVDs"], ["99", "Mikrofilm"], ["BLR", "Blu-ray adulte"]], asked = [];
+  const ctx = { log() {}, async fetch(url) {
+    const q = JSON.parse(new URL(url).searchParams.get("q") || "{}"), json = (b, n = b.length) => ({ ok: true, status: 200, headers: new Headers({ "content-type": "application/json", "x-total-count": String(n) }), async json() { return b; } });
+    asked.push(q);
+    if (q["-or"]) return json([]);
+    if (Array.isArray(q.item_type_id)) return json([{}], 2500);
+    const t = types.find(([x]) => !(q.item_type_id?.["-not_in"] || []).includes(x));
+    return json(t ? [{ item_type_id: t[0], _strings: { item_type_id: { str: t[1] } } }] : []);
+  } };
+  const p = await plan(libFromUrl("https://biblio.saint-eustache.example/"), ctx);
+  assert.deepEqual(p.map((t) => [t.f, t.q.item_type_id, t.pages]), [["b", ["BLR"], 3], ["d", ["41", "FREE_MED"], 3], ["g", ["42"], 3]]);
+  assert.equal(asked.length, 1 + 8 + 3, "each item type is asked for once");
+});

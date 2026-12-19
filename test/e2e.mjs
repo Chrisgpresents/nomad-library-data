@@ -67,8 +67,8 @@ await scenario("429 with Retry-After is honored and retried", { libs: { m2: { BL
   ok(c.snap("m2").total === 225, "complete copy published");
 });
 
-await scenario("budget runs out mid-library, then resumes without refetching", { libs: { m3: { BLURAY: 20, DVD: 20, delayMs: 300 } } }, async c => {
-  const r1 = c.run(["--only", "m3", "--budget-min", "0.05"], { PARALLEL: "2" });
+await scenario("budget runs out mid-library, then resumes without refetching", { libs: { m3: { BLURAY: 20, DVD: 20, delayMs: 700 } } }, async c => {
+  const r1 = c.run(["--only", "m3", "--budget-min", "0.1"], { PARALLEL: "2" });
   ok(r1.code === 0 && /paused m3/.test(r1.log), `paused cleanly (exit ${r1.code})`);
   ok(c.has(path.join(c.state, "m3.json")), "progress saved");
   ok(!c.has(path.join(c.out, "snap/m3.json.gz")), "nothing published from a partial copy");

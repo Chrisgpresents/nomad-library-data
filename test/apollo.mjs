@@ -36,7 +36,7 @@ const GAME_ROWS = [
   s({ b: "24", t: "Catan", m: "game", mr: "400", c: "GAME CAT", sl: "Board Games" }),                             // ambiguous medium, no evidence
 ];
 
-function catalog({ kw = { dvd: 100, "blu-ray": 20 }, sample = [], cells = () => [] } = {}) {
+function catalog({ kw = { dvd: 100, "blu-ray": 20 }, sample = [], cells = () => [], html = HTML } = {}) {
   const calls = [], searches = new Map();
   let next = 1000;
   return {
@@ -45,7 +45,7 @@ function catalog({ kw = { dvd: 100, "blu-ray": 20 }, sample = [], cells = () => 
       calls.push({ url, body: init.body || "" });
       const u = new URL(url);
       const ok = (body) => ({ ok: true, status: 200, url, headers: new Headers({ "content-type": "text/xml" }), async text() { return body; } });
-      if (u.pathname === "/catalog/") return ok(HTML);
+      if (u.pathname === "/catalog/") return ok(html);
       if (u.pathname.endsWith("/library_info.xml.pl")) return ok(`<root library_id="1809" name="Killeen Public Library" library_username="killeen"><branch id="1"/></root>`);
       if (u.pathname.endsWith("/search_setup.xml.pl")) { const id = next++; searches.set(id, u.searchParams.get("search")); return ok(`<root search_id="${id}"></root>`); }
       if (u.pathname.endsWith("/perform_search.xml.pl")) {
@@ -142,4 +142,15 @@ test("not an Apollo page (moved away): permanent error", async () => {
   const f = ctx.fetch;
   ctx.fetch = async (url, init) => (new URL(url).pathname === "/catalog/" ? { ok: true, status: 200, async text() { return "<html>Welcome to our new catalog</html>"; } } : f(url, init));
   await assert.rejects(plan(libFromUrl("test.biblionix.com"), ctx), (e) => e.permanent);
+});
+
+test("a library that files its discs by material type only (Edgewood, Brenham)", async () => {
+  const html = `<select id="advanced_type_mattype_1"> <option value="501">14 — DVD</option> <option value="502">7 — Juv DVD</option> <option value="503">2 — Audiobook</option> <option value="504">9 — Video Game Controller</option></select>
+<select id="advanced_type_medium_1"> <option value="NONE">Book</option> <option value="900">Libby</option> <option value="rda:vd">Videodisc</option></select><script>function ApolloCatalog(){}</script>`;
+  const rows = [s({ b: "31", l: "The", t: "Gospel of John", c: "DVD Gos", m: "Videodisc", mr: "rda:vd", mt: "501", cp: "" }), s({ b: "32", t: "Heat", c: "BLU-RAY HEA", m: "", mr: "", mt: "501" }),
+    s({ b: "33", t: "Old tape", c: "V OLD", m: "Videocassette", mr: "rda:vf", mt: "501" })];
+  const ctx = catalog({ html, cells: () => rows }), lib = libFromUrl("edgewood.biblionix.com"), p = await plan(lib, ctx);
+  assert.deepEqual(p.map((t) => [t.f, t.cells]), [["d", ["(mattype:501 | mattype:502)"]]]);
+  assert.deepEqual((await page(lib, p[0], 1, ctx)).map((r) => [r.id, r.f, r.title]), [["31", "d", "The Gospel of John"], ["32", "b", "Heat"]]);
+  await assert.rejects(plan(libFromUrl("big.biblionix.com"), catalog({ html, kw: { dvd: 9000, "blu-ray": 1 } })), (e) => e.permanent && /too many/.test(e.message));
 });

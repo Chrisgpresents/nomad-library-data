@@ -166,11 +166,17 @@ export async function plan(lib, ctx) {
   const units = Object.entries(media).map(([id, [f, sure]]) => ({ t: "medium:" + id, id, f, sure, est: 0 }));
   for (const [id, name] of Object.entries(mt))   // games filed by material type (Kyle, Sims: no game medium)
     if (/video ?games?|video-game/i.test(name) && !/equip|console|controller|headphone/i.test(name)) units.push({ t: "mattype:" + id, f: "g", mt: id, est: 0 });
+  // no disc medium at all: the library files its discs by material type ("4 - DVD", "7 - Juv DVD": Brenham, Edgewood's 900
+  // DVDs, 12.19.26). Every row still has to look like a disc (rowOf).
+  const byType = !units.some(u => u.f !== "g");
+  if (byType) for (const [id, name] of Object.entries(mt))
+    if (/\bdvds?\b|blu-?ray|\bvideos?\b|\bmovies?\b/i.test(name) && !NOT_DISC.test(name) && !GAME.test(name)) units.push({ t: "mattype:" + id, f: mtBlu(name) ? "b" : "d", mt: id, est: 0 });
   if (!units.length) return [];
 
   const video = units.filter(u => u.f !== "g" || !u.sure);   // what can be big; game media and types are small
   const K = (await keywordCount(lib, ctx, "dvd")) + (await keywordCount(lib, ctx, "blu-ray"));
   ctx.log?.(`  apollo ${lib.host}: keyword dvd + blu-ray = ${K} titles`);
+  if (byType && K > HARD) throw permanent(`apollo: ${K} discs filed by material type only, too many for one request`);
   const cells = { b: [], d: [], g: [] };
   const sized = new Set();
   if (K > SMALL && video.length) {

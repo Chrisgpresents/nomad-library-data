@@ -210,6 +210,8 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
       askedUsToStop: rb.filter(([, v]) => v.mine && !allowedBy(v.mine, "/")).map(([h]) => h) };
   }
   // how many libraries of one shared server are worth reading side by side: enough to fill its clock, never more
-  const sideBySide = host => Math.max(1, Math.ceil(Math.max(LIB, Math.min(load().robots[host]?.delay || 0, MAX_DELAY) * 1e3) / SRV));
+  // A host whose robots.txt asks for a long gap books the shared clock that far ahead too, so its neighbours wait with it
+  // (12 Vega catalogs at 180 s each: 39 requests an hour together). More than 2 of those side by side only hold lines.
+  const sideBySide = host => (load().robots[host]?.delay || 0) * 1e3 > LIB ? 2 : Math.max(1, Math.ceil(LIB / SRV));
   return { request, resting, summary, keys, sideBySide, declined };
 }

@@ -618,6 +618,11 @@ function validate(rows, st, prev) {
 
 // the name goes into the copy too, for visitors who open it from a shared link (an address is not a name)
 const nameField = n => n && !/^[a-z0-9.-]+\.[a-z]{2,}(_.*)?$/i.test(n) ? `,"name":${JSON.stringify(n)}` : "";
+// Too few films with an IMDb rating means the list is full of books or music. IMDb's titles here are English, so a German
+// or Spanish shelf matches fewer (published ones: 25 to 39%, books: 5 to 7%); Reutlingen's 18,525 titles were read and
+// thrown away 10 times at 18% (12.19.26).
+const NOT_ENGLISH = /^open\.|\.lmscloud\.net(_.*)?$|\.(de|at|ch|li|es|cat|fr|it|nl|be|se|no|dk|fi|is|ee|lv|lt|pl|cz|sk|hu|pt|jp|qc\.ca)(_.*)?$/;
+const ratedFloor = slug => NOT_ENGLISH.test(slug) ? 0.12 : 0.25;
 async function finishLibrary(slug, st, name, index) {
   const rows = st.rows, fake = dropFalseGames(rows);
   if (fake) log(`  ${slug}: ${fake} books listed as games were left out`);
@@ -627,7 +632,7 @@ async function finishLibrary(slug, st, name, index) {
   const problems = validate(rows, st, index[slug]);
   if (films >= 500) {
     const rated = rows.filter(r => r[3] !== "g" && r[11]).length;
-    if (rated < films * 0.25) problems.push(`only ${rated} of ${films} films got a rating`);
+    if (rated < films * ratedFloor(slug)) problems.push(`only ${rated} of ${films} films got a rating`);
   }
   if (degraded > rows.length * 0.02) problems.push(`ratings lookup failed for ${degraded} titles`);
   if (problems.length) return { result: "failed", error: "validation: " + problems.join("; ") };
@@ -934,6 +939,8 @@ for (const slug of candidates) {
   // and a stuck one is tried once more every STUCK_RETRY_DAYS: catalogs move, come back and get repaired.
   const fixedAt = Date.parse(RETRY[slug] || RETRY[slug.split(".")[0]] || "") || 0;   // one library can be named too: only the ones a fix is for
   if (meta.lastFailAt && meta.lastFailAt < fixedAt) { meta.attempts = 0; meta.lastFailAt = 0; }
+  // a whole list that turned out to be books: reading it again this week costs the library the same thousands of requests
+  if (/films got a rating/.test(meta.error || "") && meta.lastFailAt && now < meta.lastFailAt + REFUSED_RETRY_MS && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }
   const stuckRetry = meta.attempts >= MAX_ATTEMPTS && meta.lastFailAt && now > meta.lastFailAt + stuckWait(meta.error);
   if (meta.attempts >= MAX_ATTEMPTS && !stuckRetry && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }
   if (meta.lastFailAt && !stuckRetry && now < meta.lastFailAt + backoffMs(meta.attempts || 1) && !ONLY) { waiting.push(slug); continue; }

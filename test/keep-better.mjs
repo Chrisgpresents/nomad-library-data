@@ -35,4 +35,8 @@ put("mid", many(100, i => i < 88 ? "~9780000000001~~" : ""));
 const grown = (covers) => [...many(100, i => i < 88 ? "~9780000000001~~" : ""), ...many(15, i => i < covers ? "~9780000000001~~" : "", "n")];
 ok(guardCopy("mid", grown(6), "cl") === null, "15% more titles and more covers in all replaces the older copy (Poudre River)");
 ok(/covers on/.test(guardCopy("mid", many(105, i => i < 84 ? "~9780000000001~~" : "", "z"), "cl") || ""), "hardly bigger with fewer covers is still refused");
+// the rating check: English IMDb titles fit a German or Spanish shelf less well
+const floor = new Function(src.slice(src.indexOf("const NOT_ENGLISH"), src.indexOf("async function finishLibrary(")) + "; return ratedFloor;")();
+ok(["open.www5.stadtbibliothek-reutlingen.de", "koha.sb-heilbronn.lmscloud.net", "sierra.aladi.diba.cat", "enterprise.biblio.ville.sainte-julie.qc.ca_default"].every(s => floor(s) === 0.12), "non-English libraries get the lower rating bar");
+ok(["sierra.search.ideaexchange.org", "polaris.pac.sals.edu_72-1033-0-0-3", "polaris.catalogue.sasklibraries.ca", "vega.gwin.na2.iiivega.com"].every(s => floor(s) === 0.25), "English ones keep theirs");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

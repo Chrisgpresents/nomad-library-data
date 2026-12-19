@@ -140,3 +140,12 @@ test("a list cut at the catalog's limit is read year by year, and nothing is mis
   const ids = new Set(); for (let n = 1; n <= d.pages; n++) for (const r of await R.page(lib, d, n, ctx)) ids.add(r.id);
   assert.equal(ids.size, 27 * 130 + 1, "every year, plus the one older than DVD itself");
 });
+
+test("a library that checks for a browser is left alone", async () => {
+  const R = await load();
+  const lib = R.libFromUrl("https://wall.example.org/polaris/");
+  const ctx = pac(menu([["TOM=dvd", "DVD"]]), () => EVERYTHING), real = ctx.fetch;
+  ctx.fetch = async (u, i) => /searchresults\.aspx/.test(u) ? (ctx.calls.push(u), { status: 200, ok: true, headers: { get: () => null, getSetCookie: () => [] }, async text() { return "<!-- JavaScript check --> a client that cannot run JavaScript stays here"; } }) : real.call(ctx, u, i);
+  await assert.rejects(R.plan(lib, ctx), (e) => /bot wall/.test(e.message) && e.permanent);
+  assert.equal(ctx.calls.filter((c) => /searchresults/.test(c)).length, 1, "asked once");
+});

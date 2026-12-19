@@ -80,10 +80,17 @@ async function openSearch(lib, limit, ctx, sort, term) {
     const loc = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && loc) {
       url = new URL(loc, url).href;
-      if (/process\.search/i.test(url)) continue;
+      if (/process\.search/i.test(url)) {
+        // the search answers at the site root while the search page still opens under /polaris (Laurel County): follow it
+        const real = url.slice(0, url.search(/\/process\.search/i));
+        if (real !== BASES.get(lib.id) && new URL(real).host === lib.host) { ctx.log(`  polaris ${lib.host}: searches answer at ${real}`); BASES.set(lib.id, real); }
+        continue;
+      }
       break; // redirect back to searchresults.aspx: search is stored in the session now
     }
     if (res.status >= 400) throw new Error("HTTP " + res.status + " " + url);
+    // Washington County, Oregon answers searches with a JavaScript check that keeps programs out. That's a no: leave it.
+    if (res.status === 200 && /JavaScript check|cannot run JavaScript/i.test(await res.text())) throw Object.assign(new Error("bot wall (the library checks for a browser)"), { permanent: true });
     break;
   }
   return jar;
@@ -93,7 +100,7 @@ async function results(lib, limit, n, ctx, fresh, sort = "PD", term = "*") {
   const key = lib.id + "|" + limit + "|" + sort + "|" + term;
   let jar = !fresh && sessions.get(key);
   if (!jar) { jar = await openSearch(lib, limit, ctx, sort, term); sessions.set(key, jar); }
-  const res = await ctx.fetch((await baseOf(lib, ctx)) + "/search/components/ajaxResults.aspx?page=" + n + "&hpp=" + PAGE,
+  const res = await ctx.fetch((await baseOf(lib, ctx)) + "/search/components/ajaxresults.aspx?page=" + n + "&hpp=" + PAGE,
     { headers: { cookie: cookieHeader(jar), accept: "text/html", "x-requested-with": "XMLHttpRequest" } });
   if (res.status >= 400) throw new Error("HTTP " + res.status + " ajaxResults");
   const html = await res.text();

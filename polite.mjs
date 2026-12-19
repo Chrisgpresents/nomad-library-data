@@ -124,6 +124,8 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
     booking = mine.catch(() => {});
     const at = await mine;
     if (at > now()) await sleep(at - now());
+    // the server may have refused another line's request while this one waited its turn: then this one doesn't go out either
+    for (const k of ks) { const s = S.servers[k]; if (s && s.hold > now()) throw restingError(s); }
     asked(ks, host);
   }
   function rest(ks, host, why, base, least = 0) {

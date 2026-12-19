@@ -214,3 +214,10 @@ test("requests per server are counted for the day", async () => {
   assert.deepEqual(a.most["sharedcat.org"][0], 42, "40 pages and 2 robots.txt");
   assert.ok(a.busiestMinute <= 31 && a.busiestMinute >= 10, String(a.busiestMinute));
 });
+
+test("after a refusal, the requests already waiting in line are not sent either", async () => {
+  const w = world({ answer: () => res(429) });
+  const got = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => w.get((i % 3 ? "a" : "b") + ".sharedcat.org", "/" + i)));
+  assert.equal(w.calls.length, 1, `${w.calls.length} requests went out`);
+  assert.ok(got.every(g => g.status === "rejected" && g.reason.resting));
+});

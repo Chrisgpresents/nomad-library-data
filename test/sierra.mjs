@@ -229,3 +229,14 @@ test("Cincinnati: a UPC cut to 10 digits in the isbn slot gets the whole UPC fro
 <tr><td valign="top" width="20%"  class="bibInfoLabel">Music No.</td>\n<td class="bibInfoData">\n3000102985 (set)</td></tr>`;
   assert.deepEqual(R.standardNos(rec), ["883929846672"]);
 });
+
+test("Pima County: the disc types sit in another menu; a catalog that ignores its menu is refused", async () => {
+  const R = await load();
+  const form = `<html><title>Pima</title><select name="b"><option value="a">Main</option></select><select name="f" size="5"><option value="p">DVD</option><option value="v">Video</option></select></html>`;
+  const ctxWith = (limits) => ({ log() {}, calls: [], async fetch(url) { this.calls.push(url); return { status: 200, ok: true, async text() {
+    return /SEARCH=/.test(url) ? `<input type="hidden" name="searchlimits" value="${limits}" /><td>KEYWORDS (1-50 of 7830)</td>` + Array.from({ length: 50 }, (_, i) => `<a name="anchor_${i + 1}"></a>`).join("") : form; } }; } });
+  const good = ctxWith("f=p"), plan = await R.plan(R.libFromUrl("https://librarycatalog.pima.gov/search/X"), good);
+  assert.deepEqual(plan.map((t) => [t.f, t.count, t.pages, t.parts[0].m]), [["d", 7830, 157, "f=p"]]);
+  assert.ok(good.calls.some((c) => c.includes("&f=p&SORT=D")));
+  await assert.rejects(R.plan(R.libFromUrl("https://other.example.gov/search/X"), ctxWith("")), /ignores its own format menu/);
+});

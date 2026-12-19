@@ -135,18 +135,18 @@
   "prefix": "S119C"
  },
  "evanstonlibrary": {
-  "reader": "polaris.ccs.polarislibrary.com",
-  "url": "https://ccs.polarislibrary.com/polaris/",
+  "reader": "polaris.ccs.polarislibrary.com_97-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=97.1033.0.0.7",
   "prefix": "S202C"
  },
  "mgpl": {
-  "reader": "polaris.ccs.polarislibrary.com",
-  "url": "https://ccs.polarislibrary.com/polaris/",
+  "reader": "polaris.ccs.polarislibrary.com_97-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=97.1033.0.0.7",
   "prefix": "S202C"
  },
  "palatinelibrary": {
-  "reader": "polaris.ccs.polarislibrary.com",
-  "url": "https://ccs.polarislibrary.com/polaris/",
+  "reader": "polaris.ccs.polarislibrary.com_97-1033-0-0-7",
+  "url": "https://ccs.polarislibrary.com/polaris/default.aspx?ctx=97.1033.0.0.7",
   "prefix": "S202C"
  },
  "mysapl": {
@@ -491,5 +491,16 @@
   "reader": "sierra.web-iii.yolocounty.org",
   "url": "https://web-iii.yolocounty.org/search/X",
   "prefix": ""
+ },
+ "bocalibrary": {
+  "reader": "sierra.catalog.bocalibrary.org",
+  "url": "https://catalog.bocalibrary.org/",
+  "prefix": "S179C",
+  "strip": "^b"
+ },
+ "kentonlibrary": {
+  "reader": "evergreen.catalog.kentonlibrary.org",
+  "url": "https://catalog.kentonlibrary.org/",
+  "prefix": "S184C"
  }
 }

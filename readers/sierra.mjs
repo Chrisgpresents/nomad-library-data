@@ -44,11 +44,14 @@ const FORM = new Map();
 async function form(lib, ctx) {
   if (FORM.has(lib.id)) return FORM.get(lib.id);
   const t = await getText(ctx, `${lib.base}/search${sPath(lib)}/X`);
-  const sel = t.match(/<select[^>]*\bname="?m"?[\s>][\s\S]*?<\/select>/i)?.[0] || "";
+  let sel = t.match(/<select[^>]*\bname="?m"?[\s>][\s\S]*?<\/select>/i)?.[0] || "", menu = "";
+  // some libraries put their disc types in another menu (Pima County: f=, "p" = DVD). measure() checks it is obeyed.
+  if (!sel) for (const m of t.matchAll(/<select[^>]*\bname="?(\w+)"?[\s>][\s\S]*?<\/select>/gi))
+    if (!/^(searchscope|l|sort\w*|fieldLimit\d|boolean\d)$/i.test(m[1]) && [...m[0].matchAll(/<option[^>]*>([^<]*)/gi)].some((o) => kind(dec(o[1])) === "d")) { sel = m[0]; menu = m[1] + "="; break; }
   if (!sel) { const e = new Error("sierra: no material type menu on /search/X (not a classic WebPAC, or a bot wall)"); e.permanent = /<html/i.test(t); throw e; }
   const opts = [...sel.matchAll(/<option[^>]*value="?([^">]*)"?[^>]*>([^<]*)/gi)].map((m) => ({ v: m[1].trim(), l: dec(m[2]) })).filter((o) => o.v && o.v !== "-");
   const out = { b: [], d: [], g: [], labels: opts, title: dec(t.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "") };
-  for (const o of opts) { const f = kind(o.l); if (f) out[f].push(o.v); }
+  for (const o of opts) { const f = kind(o.l); if (f) out[f].push(menu + o.v); }
   FORM.set(lib.id, out);
   return out;
 }
@@ -58,6 +61,7 @@ export function kind(label) {
   const s = String(label).toLowerCase();
   if (/video ?games?|\bgames? ?(console|disc)|^games?$|nintendo|playstation|xbox/.test(s) && !/board|card|table ?top/.test(s)) return "g";
   if (/download|e-?video|stream|online|electronic|e-?resource|vhs|cassette|book|audio|music|kit|player|equipment|playaway|cd-?rom/.test(s)) return "";
+  if (/dvd-?rom/.test(s)) return "";
   if (/blu-? ?ray|bluray|\b4k\b|\buhd\b/.test(s)) return "b";
   if (/\bdvds?\b/.test(s)) return "d";
   return "";
@@ -65,12 +69,14 @@ export function kind(label) {
 
 // ---- the result list
 // q: the search key exactly as the WebPAC writes it in its own paging links: "X*&m=h&SORT=D" (+ "&Da=2010&Db=2017")
-const qOf = (lib, m, da = "", db = "") => `X*${scopeOf(lib) ? "&searchscope=" + scopeOf(lib) : ""}&m=${encodeURIComponent(m)}&SORT=D` + (da || db ? `&Da=${da}&Db=${db}` : "");
+// a type from another menu than m= carries its menu's name: "f=p" at Pima County
+const pair = (m) => /^\w+=/.test(m) ? m : "m=" + encodeURIComponent(m);
+const qOf = (lib, m, da = "", db = "") => `X*${scopeOf(lib) ? "&searchscope=" + scopeOf(lib) : ""}&${pair(m)}&SORT=D` + (da || db ? `&Da=${da}&Db=${db}` : "");
 const listUrl = (lib, part, start) => {
   const q = qOf(lib, part.m, part.da, part.db);
   return `${lib.base}/search${sPath(lib)}?/${q}/${q}&SUBKEY=*/${start}%2C${part.count}%2C${part.count}%2CB/browse`;
 };
-const searchUrl = (lib, m, da = "", db = "") => `${lib.base}/search${sPath(lib)}/X?SEARCH=%2A${scopeOf(lib) ? "&searchscope=" + scopeOf(lib) : ""}&m=${encodeURIComponent(m)}&SORT=D` + (da || db ? `&Da=${da}&Db=${db}` : "");
+const searchUrl = (lib, m, da = "", db = "") => `${lib.base}/search${sPath(lib)}/X?SEARCH=%2A${scopeOf(lib) ? "&searchscope=" + scopeOf(lib) : ""}&${pair(m)}&SORT=D` + (da || db ? `&Da=${da}&Db=${db}` : "");
 // size of the list: the relevance group lines "entries 1-36942" when shown (the "N results found" line stops at a
 // display limit, 32,000 at Cincinnati, while that list goes on to 36,942), else "N results found" / "KEYWORDS (1-50 of N)".
 export function totalOf(t) {
@@ -147,6 +153,8 @@ export function rowsOf(t, f) {
 // ---- plan / page
 async function measure(lib, m, ctx, da = "", db = "") {
   const t = await getText(ctx, searchUrl(lib, m, da, db));
+  if (!isList(t) && /<select[^>]*\bname="?m"?[\s>]/i.test(t)) return { count: 0, sure: true, per: DEFAULT_PER };   // nothing of this type: the search form again (Poudre River)
+  if (/=/.test(m) && /name="searchlimits"/i.test(t) && !(t.match(/name="searchlimits"\s+value="([^"]*)"/i)?.[1] || "").includes(m)) throw Object.assign(new Error("sierra: the catalog ignores its own format menu"), { permanent: true });   // Jefferson County: every book
   if (!isList(t)) throw new Error("sierra: the keyword search did not answer a result list (" + t.length + " bytes)");
   const c = totalOf(t);
   const shown = new Set([...t.matchAll(/name=['"]?anchor_(\d+)/gi)].map((x) => x[1])).size || rowsOf(t, "d").length;

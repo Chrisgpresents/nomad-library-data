@@ -131,9 +131,17 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
   function rest(ks, host, why, base, least = 0) {
     const t = now(), n = Math.max(0, ...ks.map(k => load().servers[k]?.strikes || 0)) + 1;
     const hold = t + Math.min(Math.max(Math.min(base * 2 ** (n - 1), MAX_REST), least), MAX_REST);
-    for (const k of ks) { const s = (S.servers[k] ||= { hosts: [] }); s.hold = hold; s.strikes = n; s.why = why; s.at = t; if (!s.hosts.includes(host)) s.hosts.push(host); s.hosts = s.hosts.slice(-200); }
+    // An address that keeps refusing is asked less and less: 6 h, 12 h, 24 h, 48 h, then a week, then a month. Many catalogs
+    // answer their front page and refuse the search, so a good answer doesn't wipe this; 60 days of peace or a finished copy does.
+    let own = hold;
+    if (/^refused us/.test(why)) {
+      const c = (S.no ||= {})[host], m = (c && t - c.at < 60 * 864e5 ? c.n : 0) + 1;
+      S.no[host] = { n: m, at: t };
+      own = Math.max(hold, t + (m >= 6 ? 30 * 24 * H : m === 5 ? 7 * 24 * H : Math.min(base * 2 ** (m - 1), MAX_REST)));
+    }
+    for (const k of ks) { const s = (S.servers[k] ||= { hosts: [] }); s.hold = k === "h:" + host ? own : hold; s.strikes = n; s.why = why; s.at = t; if (!s.hosts.includes(host)) s.hosts.push(host); s.hosts = s.hosts.slice(-200); }
     save();
-    log(`::warning::${host}: ${why}; leaving ${ks.filter(k => !k.startsWith("i:")).map(k => k.slice(2)).join(" + ")} alone until ${new Date(hold).toISOString()} (rest ${n})`);
+    log(`::warning::${host}: ${why}; leaving ${ks.filter(k => !k.startsWith("i:")).map(k => k.slice(2)).join(" + ")} alone until ${new Date(hold).toISOString()} (rest ${n})${own > hold ? `, ${host} itself until ${new Date(own).toISOString()}` : ""}`);
     return restingError(S.servers[ks[0]]);
   }
   function good(host, ks) {
@@ -213,5 +221,7 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
   }
   // how many libraries of one shared server are worth reading side by side: enough to fill its clock, never more
   const sideBySide = host => Math.max(1, Math.ceil(Math.max(LIB, Math.min(load().robots[host]?.delay || 0, MAX_DELAY) * 1e3) / SRV));
-  return { request, resting, summary, keys, sideBySide, declined };
+  // a whole copy came through: earlier refusals by this address are forgiven
+  const finished = host => { if (load().no?.[host]) { delete S.no[host]; save(); } };
+  return { request, resting, finished, summary, keys, sideBySide, declined };
 }

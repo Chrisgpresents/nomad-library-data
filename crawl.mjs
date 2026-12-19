@@ -1042,6 +1042,7 @@ async function workOn(q) {
   } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : e.declined ? { result: "declined" } : { result: "failed", error: e.message }; }
   const secs = ((Date.now() - t) / 1e3).toFixed(0);
   if (r.result === "done") {
+    if (isReader(slug)) polite.finished(hostOf(slug));
     doneCount++; fs.rmSync(path.join(STATE, slug + ".json"), { force: true });
     status.libraries[slug] = { state: "copied", finished: index[slug]?.finished || Date.now(), total: r.total, name };
     if (!DRY) writeAtomic(idxPath, JSON.stringify({ ...index }));

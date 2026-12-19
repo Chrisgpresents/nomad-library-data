@@ -221,3 +221,21 @@ test("after a refusal, the requests already waiting in line are not sent either"
   assert.equal(w.calls.length, 1, `${w.calls.length} requests went out`);
   assert.ok(got.every(g => g.status === "rejected" && g.reason.resting));
 });
+
+test("a catalog that shows its front page but refuses the search is asked less and less, its neighbours are not held longer", async () => {
+  const H = 36e5, w = world({ answer: u => /search/.test(u) ? res(403) : res(200) }), waits = [];
+  for (let i = 0; i < 7; i++) {
+    await w.get("closed.sharedcat.org", "/home");
+    await assert.rejects(w.get("closed.sharedcat.org", "/search"), /resting/);
+    w.p = w.make();                                                  // the next slice: only the saved file remembers
+    waits.push(Math.round((w.p.resting("closed.sharedcat.org") - w.t) / H));
+    w.t += 6 * H + 1;
+    await w.get("open.sharedcat.org", "/home");                      // the shared server itself rests 6 h each time, as before
+    w.t = Math.max(w.t, w.p.resting("closed.sharedcat.org")) + 1;
+  }
+  assert.deepEqual(waits, [6, 12, 24, 48, 168, 720, 720]);
+  w.p.finished("closed.sharedcat.org");
+  await w.get("closed.sharedcat.org", "/home");
+  await assert.rejects(w.get("closed.sharedcat.org", "/search"), /resting/);
+  assert.equal(Math.round((w.p.resting("closed.sharedcat.org") - w.t) / H), 6, "a finished copy forgives");
+});

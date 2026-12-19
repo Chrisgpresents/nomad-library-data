@@ -149,3 +149,14 @@ test("a library that checks for a browser is left alone", async () => {
   await assert.rejects(R.plan(lib, ctx), (e) => /bot wall/.test(e.message) && e.permanent);
   assert.equal(ctx.calls.filter((c) => /searchresults/.test(c)).length, 1, "asked once");
 });
+
+test("shelf status: brackets in the label, the library's own copies first, the system's when it owns none", async () => {
+  const R = await load();
+  const lib = R.libFromUrl("https://avail.example.org/polaris/");
+  const z = (local, system) => ["Local", "System"].map((w, i) => `<span class="nsm-brief-label nsm-e31">${w} Availability (physical copies): </span><span class="nsm-short-item nsm-e"><span class="nsm-brief-inline-subzone">${[local, system][i]}</span></span>`).join("</div><div>");
+  const row = (cn, title, a) => block(cn, title, "d").replace(/<span class="nsm-brief-label">Available Copies[\s\S]*?<\/span> <span[\s\S]*?<\/span>/, a);
+  const ctx = pac(menu([["TOM=dvd", "DVD"]]), (limit) => limit === "TOM=dvd"
+    ? list(4, [row(1, "In here", z("2 (of 2)", "9 (of 12)")), row(2, "Out here", z("0 (of 1)", "4 (of 6)")), row(3, "Only elsewhere", z("0 (of 0)", "4 (of 6)")), row(4, "Nowhere in", z("0 (of 0)", "0 (of 6)"))]) : EVERYTHING);
+  const d = (await R.plan(lib, ctx)).find((t) => t.f === "d");
+  assert.deepEqual((await R.page(lib, d, 1, ctx)).map((r) => r.avail), [1, 0, 1, 0]);
+});

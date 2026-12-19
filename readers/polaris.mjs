@@ -251,6 +251,17 @@ function splitTitle(raw) {
   return [t.replace(/[\s.,;:]+$/, ""), sub.replace(/[\s.,;:/]+$/, "")];
 }
 
+// "Local Availability: 2 (of 3)", "System Availability (physical copies): 5 (of 6)", "Available Copies At All Libraries: 2 (of 3)".
+// The words in brackets hid the shelf status of 48 catalogs (120 libraries: BCCLS, Louisville, Scottsdale, Tempe) until
+// 12.19.26. The library's own count comes first; when it owns no copy ("0 (of 0)") the whole system's count is used.
+function onShelf(b) {
+  let first = null;
+  for (const m of b.matchAll(/nsm-brief-label[^>]*>\s*(?:(?:Local |System )?Availability|Available Copies)[^<:]*:[\s\S]{0,300}?nsm-brief-inline-subzone">\s*(\d+)\s*\(of\s*(\d+)/gi)) {
+    first ??= +m[1];
+    if (+m[2] > 0) return +m[1] > 0 ? 1 : 0;
+  }
+  return first > 0 ? 1 : 0;
+}
 export async function page(lib, task, n, ctx) {
   const parts = task.parts || (await partsOf(lib, task.key === "v" ? "v" : task.f, ctx));
   let local = n, part = null;
@@ -280,11 +291,11 @@ export async function page(lib, task, n, ctx) {
     const im = b.match(/<img[^>]*id="hover_image_\d+"[^>]*src="([^"]+)"/i);
     if (im && !/upc=&|isbn=&upc=&issn=&/.test(im[1]) && !/nocover|blank|default/i.test(im[1])) cover = dec(im[1]);
     const hm = b.match(/nsm-e8">\s*(\d+)/);
-    const am = b.match(/nsm-brief-label[^>]*>\s*(?:Local Availability|System Availability|Available Copies[^<]*|Availability)\s*:[\s\S]{0,300}?nsm-brief-inline-subzone">\s*(\d+)\s*\(of/i);
+    const on = onShelf(b);
     const sm = b.match(/Subject[^<]*<\/span>[\s\S]*?nsm-short-item[^>]*>([\s\S]*?)<\/span>\s*<\/div>/i);
     let plat = "";
     if (f === "g") { const hay = rawTitle + " " + text(b.match(/Call Number[\s\S]{0,300}/)?.[0] || ""); for (const [re, nm] of PLAT) if (re.test(hay)) { plat = nm; break; } }
-    rows.push({ id: cn[1], title, sub, raw: rawTitle, type: (b.match(ICON) || [])[1] || "", f, disc, cover, avail: am ? (+am[1] > 0 ? 1 : 0) : 0, holds: hm ? +hm[1] : 0, subj: sm ? text(sm[1]) : "", plat });
+    rows.push({ id: cn[1], title, sub, raw: rawTitle, type: (b.match(ICON) || [])[1] || "", f, disc, cover, avail: on, holds: hm ? +hm[1] : 0, subj: sm ? text(sm[1]) : "", plat });
   }
   return rows;
 }

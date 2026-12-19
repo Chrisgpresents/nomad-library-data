@@ -18,9 +18,10 @@ export function compare(a, b) {
   const A = new Map(a.map(r => [r[0], r[6] ? 1 : 0]));
   let both = 0, agree = 0, onA = 0, onB = 0;
   for (const r of b) { const x = A.get(r[0]); if (x === undefined) continue; const y = r[6] ? 1 : 0; both++; onA += x; onB += y; if (x === y) agree++; }
+  // neither copy has any shelf status: whether they'd agree can't be known, so they are not called twins
   if (!both) return { ids: 0, shelf: 0, gap: 1 };
   const pa = onA / both, pb = onB / both, chance = pa * pb + (1 - pa) * (1 - pb), po = agree / both;
-  return { ids: both / Math.max(a.length, b.length), shelf: !onA && !onB ? 1 : chance > 0.9999 ? 0 : (po - chance) / (1 - chance), gap: Math.abs(pa - pb) };
+  return { ids: both / Math.max(a.length, b.length), shelf: !onA && !onB ? 0 : chance > 0.9999 ? 0 : (po - chance) / (1 - chance), gap: Math.abs(pa - pb) };
 }
 export const isTwin = c => c.ids >= 0.985 && c.shelf >= 0.6 && c.gap <= 0.03;
 // the monthly check of a member that has been filled by another: the two copies can be a week or two apart

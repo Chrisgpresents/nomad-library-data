@@ -15,7 +15,7 @@ export function libFromUrl(url) {
 }
 const dec = s => s.replace(/<[^>]+>/g, "").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 async function getText(ctx, url) {
-  const r = await ctx.fetch(url, { headers: { "user-agent": "Mozilla/5.0 NomadLibrary", accept: "text/html" } });
+  const r = await ctx.fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; NomadLibrary/1.0; +https://library.nomadovernormal.com/for-libraries)", accept: "text/html" } });
   if (r.ok === false) throw new Error("spydus " + r.status);
   const t = await r.text();
   if (/Human Verification|awsWaf|gokuProps/.test(t)) throw new Error("AWS WAF human verification wall");

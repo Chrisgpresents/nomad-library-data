@@ -35,7 +35,7 @@ function cookiesFrom(res, jar) {
 }
 const cookieHeader = jar => Object.entries(jar).map(([k, v]) => k + "=" + v).join("; ");
 async function getText(ctx, url, jar) {
-  const r = await ctx.fetch(url, { headers: { "user-agent": "Mozilla/5.0 NomadLibrary", accept: "text/html", cookie: cookieHeader(jar) } });
+  const r = await ctx.fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; NomadLibrary/1.0; +https://library.nomadovernormal.com/for-libraries)", accept: "text/html", cookie: cookieHeader(jar) } });
   cookiesFrom(r, jar);
   const t = await r.text();
   if (/<title>[^<]*(error|hiba)/i.test(t)) throw new Error("corvina error page");

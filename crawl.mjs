@@ -326,6 +326,7 @@ async function crawlReader(id, st) {
   // a reader that looks covers up record by record (Sierra's cut-off UPCs) skips titles whose mirror copy already has a
   // working cover (published copy or seed), and stops looking a minute before the slice's time budget
   ctx.deadline = DEADLINE;
+  if (st.ck) lib._ck = st.ck;      // Encore's search lives in its session: the next slice carries on in the same one
   ctx.have = rid => st.ids.has(String(rid));   // already in this copy (under another format)
   const known = new Set(), strips = [];
   for (const bc of mirrorOf.get(id) || []) {
@@ -368,9 +369,13 @@ async function crawlReader(id, st) {
         const got = await Promise.allSettled(batch.map(n => R.page(lib, t, n, ctx)));
         got.forEach((g, k) => {
           if (g.status !== "fulfilled") { log(`  ${id} ${t.key} page ${batch[k]}: ${g.reason?.message}`); return; }
+          if (lib._ck) st.ck = lib._ck;
           for (const x of g.value) if (x?.id && x.title && !st.ids.has(String(x.id))) { st.ids.add(String(x.id)); st.rows.push(shapeReader({ ...x, f: x.f || t.f })); }
           done.add(batch[k]); stats.pages++;
         });
+        // the catalog has stopped listing (Encore lost our search): the other pages would be empty too, so none is asked
+        const over = got.find(g => g.status === "rejected" && g.reason?.over);
+        if (over) return { result: "failed", error: over.reason.message };
         // the catalog asked us to stop (or is struggling): keep what we have and come back after its rest
         if (got.some(g => g.status === "rejected" && g.reason?.resting)) { saveState(st); return { result: "resting" }; }
         if (Date.now() - lastSave > 60e3) { saveState(st); lastSave = Date.now(); }

@@ -9,12 +9,15 @@ export function libFromUrl(url) {
   const m = u.pathname.match(/^(.*?\/iii\/encore)/i);
   return { id: "encore." + host, host, base: "https://" + host + (m ? m[1] : "/iii/encore") };
 }
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+// No browser name here (there was one until 12.19.26): the copier says who it is, and a catalog that refuses that has said no.
+// A bigger list than this would take more than a night at our pace, and Encore forgets a search between nights.
+// (A Colorado union catalog of 519,218 was paged 11,837 times for 2,269 titles before this was noticed.)
+const MAX_COUNT = 60000;
 const dec = s => s.replace(/<[^>]+>/g, "").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 async function getText(lib, ctx, url) {
   let u = url;
   for (let hop = 0; hop < 5; hop++) {
-    const r = await ctx.fetch(u, { redirect: "manual", headers: { "user-agent": UA, referer: lib.base + "/", accept: "text/html", ...(lib._ck ? { cookie: lib._ck } : {}) } });
+    const r = await ctx.fetch(u, { redirect: "manual", headers: { referer: lib.base + "/", accept: "text/html", ...(lib._ck ? { cookie: lib._ck } : {}) } });
     const sc = r.headers.get("set-cookie");
     if (sc) { const jar = new Map((lib._ck || "").split("; ").filter(Boolean).map(x => x.split(/=(.*)/s).slice(0, 2))); for (const c of sc.split(/,(?=\s*[A-Za-z0-9_-]+=)/)) { const [k, v] = c.trim().split(";")[0].split(/=(.*)/s); if (k) jar.set(k, v); } lib._ck = [...jar].map(([k, v]) => `${k}=${v}`).join("; "); }
     if (r.status >= 300 && r.status < 400) { u = new URL(r.headers.get("location"), u).href; continue; }
@@ -27,10 +30,15 @@ const searchUrl = (lib, p) => `${lib.base}/search/C__S%2A__Ff%3Afacetmediatype%3
 export async function plan(lib, ctx) {
   const t = await getText(lib, ctx, searchUrl(lib, 0));
   const count = +((t.match(/[\d,]+\s*-\s*[\d,]+\s*of\s*([\d,]+)/) || [])[1] || "0").replace(/,/g, "");
+  if (count > MAX_COUNT) throw Object.assign(new Error(`encore: ${count} titles is a whole union catalog, too big to copy gently`), { permanent: true });
   return count ? [{ f: "d", pages: Math.ceil(count / PER), count }] : [];
 }
 export async function page(lib, task, n, ctx) {
+  if (task.count > MAX_COUNT) throw Object.assign(new Error("encore: a whole union catalog, too big to copy gently"), { over: true });   // started before there was a limit
   const t = await getText(lib, ctx, searchUrl(lib, n - 1));
+  // Encore keeps a search in the visitor's session; without it every later page is empty (measured 12.19.26 at
+  // Aix-en-Provence: page 300 of 576 empty in a new session). Asking for the rest would be thousands of requests for nothing.
+  if (!t.includes('class="dpBibTitle"') && n < (task.pages || 0) * 0.97) throw Object.assign(new Error(`encore: the list came back empty at page ${n} of ${task.pages}`), { over: true });
   const rows = [];
   for (const blk of t.split('class="dpBibTitle"').slice(1)) {
     const link = blk.match(/<a id="recordDisplayLink2Component[^"]*" href="[^"]*record\/C__R(b\d+)[^"]*">([\s\S]*?)<\/a>/);

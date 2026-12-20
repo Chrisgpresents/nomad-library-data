@@ -42,7 +42,11 @@ async function getText(ctx, url) {
 // ---- formats: the library's own material type codes, read from the m= menu of the Advanced Keyword form
 // catalogs whose search form shows no type menu but whose searches take the m= codes all the same, as their own lists show
 // them: Las Vegas-Clark County (12.19.26: m=g is 44,245 titles, every one with the "DVDS" picture)
-const NO_MENU = { "ilsdb.lvccld.org": '<select name="m"><option value="g">DVD</option></select>' };
+// 12.20.26: q = Blu-ray (1,011), found by asking one page per code. Games: not b f h j k m n o q r u v w x y 2 5 (u is picture books)
+const NO_MENU = { "ilsdb.lvccld.org": '<select name="m"><option value="g">DVD</option><option value="q">Blu-ray</option></select>' };
+// lists that show no cover but link each title to Content Cafe with its disc number (ItemKey=): the number goes to the
+// library's own Syndetics account, the one its BiblioCommons covers came from. Without it 8,011 new Las Vegas titles had none.
+const CC_CLIENT = { "ilsdb.lvccld.org": "lvcclibdist" };
 const FORM = new Map();
 async function form(lib, ctx) {
   if (FORM.has(lib.id)) return FORM.get(lib.id);
@@ -123,7 +127,7 @@ export function splitTitle(raw) {
 
 // mixed: a list of every kind of video, so a title needs a sign that it is a disc
 const DISC = /dvd|blu-? ?ray|video ?dis[ck]/i;
-export function rowsOf(t, f, mixed = false) {
+export function rowsOf(t, f, mixed = false, ccClient = "") {
   const rows = [], seen = new Set();
   for (const b of blocks(t)) {
     const id = b.match(ID)?.[1];
@@ -148,6 +152,7 @@ export function rowsOf(t, f, mixed = false) {
     // skins that show the library's own /bookjacket proxy wrap it in a link to the Syndetics cover (Allegheny,
     // Central Arkansas, Chapel Hill): <a href="http://syndetics.com/index.aspx?isbn=...&client=..."><img src="/bookjacket?recid=...">
     if (!cover) cover = ((b.match(/<a[^>]*href="((?:https?:)?\/\/[^"]*syndetics\.com\/[^"]*)"/i) || [])[1] || "").replace(/^\/\//, "https://");
+    if (!cover && ccClient) { const k = (b.match(/contentcafe[^"]*[?&](?:amp;)?ItemKey=(\d{9}[\dX]|\d{12,13})(?=[&"])/i) || [])[1]; if (k) cover = `https://secure.syndetics.com/index.aspx?isbn=${k.length === 12 ? "" : k}/MC.GIF&client=${ccClient}&upc=${k.length === 12 ? k : ""}`; }
     cover = cover.replace(/&amp;/g, "&").replace(/^http:/, "https:").replace(/\/SC\.gif/i, "/MC.GIF");
     if (/syndetics/i.test(cover) && /isbn=\/|isbn=&|isbn=$/i.test(cover) && !/upc=\d/i.test(cover) && !/oclc=\d/i.test(cover)) cover = "";
     const avail = items.some((c) => ON_SHELF.test(c[c.length - 1] || "")) ? 1 : 0;
@@ -225,7 +230,7 @@ export async function page(lib, task, n, ctx) {
   if (!part) return [];
   const t = await getText(ctx, listUrl(lib, part, (local - 1) * part.per + 1));
   if (!isList(t)) throw new Error("sierra: page " + n + " did not answer a result list (" + t.length + " bytes)");
-  const rows = rowsOf(t, task.f, !!part.mixed);
+  const rows = rowsOf(t, task.f, !!part.mixed, CC_CLIENT[lib.host]);
   // Cincinnati's list shows a disc's UPC cut to its first 10 digits in the isbn slot ("isbn=8839298466" for UPC
   // 883929846672): Syndetics answers a blank for it. A real ISBN-10 passes its check digit; for one that fails, the
   // record page's "Standard No." holds the whole UPC (12.18.26: 3,542 Cincinnati discs had title cards for this).

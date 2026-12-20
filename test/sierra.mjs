@@ -279,3 +279,18 @@ test("Cambridge, ON: the menu's DVD type answers picture books, the discs are un
   const plain = webpac(menu([["f", "DVD"], ["g", "Video"]]), (m) => m === "f" ? { total: 60, row: (i) => row(i, "b" + (1800000 + i), "Film " + i, "") } : null);
   assert.deepEqual((await R.plan(R.libFromUrl("https://other.example.org"), plain)).map((t) => [t.count, t.parts[0].m, t.parts[0].mixed]), [[60, "f", undefined]]);
 });
+
+test("Las Vegas: Blu-rays by their hidden code, covers from the Content Cafe disc number", async () => {
+  const R = await load();
+  const row = (i, id, title, key, media) => `<div class="briefcitEntry"><div class="briefcitEntryNum"><a name='anchor_${i}'></a> ${i}</div>
+<a href="http://contentcafe2.btol.com/ContentCafeClient/ContentCafe.aspx?UserID=X&Password=Y&ItemKey=${key}&Options=N"><img src="/bookjacket?recid=${id}&size=0"></a><br />${media}
+<span class="briefcitTitle"><a href="/search~S12?/X*/frameset&FF=X*&${i}">${title}</a></span><br />2026<a href="/search?save=${id}">add</a></div>`;
+  const ctx = webpac("<html><title>Las Vegas</title></html>", (m) => m === "q" ? { total: 60, row: (i) => row(i, "b" + (3000000 + i), "Film " + i, "810162287573", "BLU-RAY") }
+    : m === "g" ? { total: 60, row: (i) => row(i, "b" + (3200000 + i), "Show " + i, i % 2 ? "9798886074222" : "", "DVDS") } : null);
+  const lib = R.libFromUrl("https://ilsdb.lvccld.org"), plan = await R.plan(lib, ctx);
+  assert.deepEqual(plan.map((t) => [t.f, t.parts[0].m]), [["b", "q"], ["d", "g"]]);
+  const [b, d] = await Promise.all(plan.map((t) => R.page(lib, t, 1, ctx)));
+  assert.equal(b[0].cover, "https://secure.syndetics.com/index.aspx?isbn=/MC.GIF&client=lvcclibdist&upc=810162287573");
+  assert.equal(d[0].cover, "https://secure.syndetics.com/index.aspx?isbn=9798886074222/MC.GIF&client=lvcclibdist&upc=");
+  assert.equal(d[1].cover, "");
+});

@@ -345,7 +345,8 @@
   "reader": "sierra.ilsdb.lvccld.org",
   "url": "https://ilsdb.lvccld.org",
   "prefix": "S134C",
-  "strip": "^b"
+  "strip": "^b",
+  "keep": "g"
  },
  "skokielibrary": {
   "reader": "sierra.catalog.skokielibrary.info",

@@ -843,9 +843,15 @@ function publishMirror(bc, rows, when = Date.now()) {
     (status.mirrors ||= {})[bc] = { state: "proven", reader: m.reader, kept: +kept.toFixed(3), size: +size.toFixed(2), at: new Date().toISOString() };
   }
   dropFalseDocs(out, imdbGenres);
+  // "keep": "g" = a format our reader can't find in that catalog yet (Las Vegas hides its game type): the titles we had stay,
+  // at the end and with their own older date, so the page still says when their shelf status was read
+  let kept = [];
+  if (m.keep && old?.rows?.length) { const have = new Set(out.map(x => x[0])); kept = old.rows.filter(r => m.keep.includes(r[3]) && !have.has(r[0])); }
+  const fresh = out.length, keptAt = kept.length ? old.full || old.finished : 0;
+  out.push(...kept);
   if (!DRY && guardCopy(bc, out, sc, { old })) return false;
   const now = when;
-  const raw = `{"ver":${now},"finished":${now},"full":${now},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])}${noShelf(out) ? ',"na":1' : ""}${own ? `,"rec":${JSON.stringify(index[m.reader]?.rec || "")},"sys":${JSON.stringify(m.reader.split(".")[0])}` : ""},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
+  const raw = `{"ver":${now},"finished":${now},"full":${keptAt || now}${keptAt ? `,"adds":[[${now},${fresh}]]` : ""},"total":${out.length},"sc":${JSON.stringify(sc)},"src":${JSON.stringify(m.reader.split(".")[0])}${noShelf(out) ? ',"na":1' : ""}${own ? `,"rec":${JSON.stringify(index[m.reader]?.rec || "")},"sys":${JSON.stringify(m.reader.split(".")[0])}` : ""},"rows":[${out.map(x => JSON.stringify(x)).join(",")}]}`;
   const gz = zlib.gzipSync(raw, { level: 9 });
   if (DRY) { writeAtomic(path.join(OUT, "dry", bc + ".json.gz"), gz); return; }
   writeAtomic(file, gz);

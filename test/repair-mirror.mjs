@@ -6,7 +6,7 @@ const docs = src.slice(src.indexOf("const DOC_VOTES"), src.indexOf("// all: ever
 const block = "const isReader = id => id.includes(\".\");" + docs + src.slice(src.indexOf("const digits = v =>"), src.indexOf("// ---- keep the better copy")).replaceAll("import.meta.url", "BASE");
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "mir-")); fs.mkdirSync(path.join(OUT, "snap")); fs.mkdirSync(path.join(OUT, "seed/tags"), { recursive: true });
 const index = { a: {}, b: {} }, writeAtomic = (p, d) => fs.writeFileSync(p, d);
-const { repairMirror, dropFalseDocs } = new Function("fs", "path", "zlib", "OUT", "DRY", "index", "log", "writeAtomic", "MIRRORS", "publishedCopy", "BASE", block.replace("function isbn10ok", "function isbn10ok") + (block.includes("function isbn10ok") ? "" : src.match(/function isbn10ok.*\n/)[0]) + "; return { repairMirror, dropFalseDocs };")
+const { repairMirror, dropFalseDocs } = new Function("fs", "path", "zlib", "OUT", "DRY", "index", "log", "writeAtomic", "MIRRORS", "publishedCopy", "BASE", block.replace("function isbn10ok", "function isbn10ok") + (block.includes("function isbn10ok") ? "" : src.match(/function isbn10ok.*\r?\n/)[0]) + "; return { repairMirror, dropFalseDocs };")
   (fs, path, zlib, OUT, false, index, () => {}, writeAtomic, { nm: { reader: "polaris.nm", prefix: "S1C" } }, k => { try { return get(k); } catch { return null; } }, "file:///" + OUT.replace(/\\/g, "/").replace(/^\//, "") + "/crawl.mjs");
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? "  pass: " : "  FAIL: ") + m); };
 const row = (i, on) => ["S1C" + i, "T" + i, "", "d", 2001, "", on, 0, i ? "drama" : "", 0, "", 0, 0, "", 0];

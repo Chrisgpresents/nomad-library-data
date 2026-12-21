@@ -76,6 +76,8 @@ covers stay). Rules, in `twins.mjs`:
   titles but its own branch's shelf status; those are always read on their own.
 - Every member is still read through its own address once every 30 days. If it no longer matches, it leaves the group
   (`solo` in index.json) and is read on its own again.
+- Vega gives every member its own address, so its libraries are compared per consortium (`x-nls.na.iiivega.com`, `y-nls.na.iiivega.com`;
+  12.21.26: 225 of 455 Vega copies are filled by a neighbour). Same proof: titles and shelf.
 - If the member that is read starts failing, the next one takes over. Filled copies say `via` in index.json.
 - Find the groups again after new libraries arrive: `node twins.mjs <folder of published copies>`. Test: `test/twins.mjs`.
 

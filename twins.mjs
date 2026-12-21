@@ -36,9 +36,12 @@ export function leaders(groups, { index, broken = () => false }) {
   }
   return out;
 }
+// which copies are worth comparing: profiles at one address, or Vega libraries of one consortium. Vega gives every member its
+// own address (ell-nls.na.iiivega.com, itl-nls.na.iiivega.com), so until 12.21.26 none of its 455 copies was ever compared.
+export const familyOf = id => id.split("_")[0].replace(/^vega\.[^.]+-([^.-]+\.[a-z0-9]+\.iiivega\.com)$/, "vega.$1");
 export function findTwins(ids, read) {
   const hosts = new Map();
-  for (const id of ids) if (id.includes(".")) { const h = id.split("_")[0]; hosts.set(h, [...(hosts.get(h) || []), id]); }
+  for (const id of ids) if (id.includes(".")) { const h = familyOf(id); hosts.set(h, [...(hosts.get(h) || []), id]); }
   const groups = [];
   for (const list of hosts.values()) {
     if (list.length < 2) continue;

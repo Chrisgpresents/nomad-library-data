@@ -1078,7 +1078,7 @@ async function workOn(q) {
     if (r.result === "done") r = await finishLibrary(slug, st, name, index);
     if (r.result === "done") for (const bc of mirrorOf.get(slug) || []) if (index[bc] || names.has(bc)) publishMirror(bc, st.rows);
     if (r.result === "done" && !DRY) { checkTwin(slug, st.rows); await fillTwins(slug, st.rows, index[slug].finished); }
-  } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : e.declined ? { result: "declined" } : { result: "failed", error: e.message }; }
+  } catch (e) { saveState(st); r = e.blocked ? { result: "blocked", error: `the library gateway answered 403 (blocked) after ${stats.requests} requests this run` } : e.budget ? { result: "paused" } : e.resting ? { result: "resting" } : e.declined ? { result: "declined" } : { result: "failed", error: e.message === "fetch failed" && e.cause ? `fetch failed (${e.cause.code || e.cause.message})` : e.message }; }
   const secs = ((Date.now() - t) / 1e3).toFixed(0);
   if (r.result === "done") {
     if (isReader(slug)) polite.finished(hostOf(slug));

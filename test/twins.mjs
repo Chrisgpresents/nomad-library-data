@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import zlib from "node:zlib";
 import { spawn } from "node:child_process"; import http from "node:http"; import { fileURLToPath } from "node:url";
-import { compare, isTwin, stillTwin, leaders, findTwins } from "../twins.mjs";
+import { compare, isTwin, stillTwin, leaders, findTwins, familyOf } from "../twins.mjs";
 
 const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
 const rows = (n, on, p = "") => Array.from({ length: n }, (_, i) => [p + "k" + i, "T" + i, "", "d", 2001, "https://c/x.jpg", on(i) ? 1 : 0, 0, "", 0, "", 0, 0, "", 0]);
@@ -27,6 +27,12 @@ test("groups stay inside one address; the first healthy member is read for the o
   assert.deepEqual([...leaders(g, { index })], [["e.x.org_b", "e.x.org_a"]]);
   assert.deepEqual([...leaders(g, { index, broken: id => id === "e.x.org_a" })], [["e.x.org_a", "e.x.org_b"]]);
   assert.deepEqual([...leaders(g, { index: { ...index, "e.x.org_b": { solo: 1 } } })], []);
+});
+test("Vega members of one consortium have their own addresses and are compared too, by the same proof", () => {
+  assert.equal(familyOf("vega.ell-nls.na.iiivega.com"), "vega.nls.na.iiivega.com"); assert.equal(familyOf("vega.nls.na.iiivega.com"), "vega.nls.na.iiivega.com");
+  assert.equal(familyOf("enterprise.x-y.example.org_a"), "enterprise.x-y.example.org");
+  const C = { "vega.a-nls.na.iiivega.com": base, "vega.b-nls.na.iiivega.com": drift, "vega.c-nls.na.iiivega.com": rows(2000, () => rnd() < 0.1), "vega.d-nls.na5.iiivega.com": base, "vega.e-berg.na.iiivega.com": base };
+  assert.deepEqual(findTwins(Object.keys(C), id => C[id]), [["vega.a-nls.na.iiivega.com", "vega.b-nls.na.iiivega.com"]]);
 });
 test("a slice fills the other libraries from the newer copy and asks their catalog nothing", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "twin-")), snap = path.join(dir, "out/snap"), now = Date.now(); fs.mkdirSync(snap, { recursive: true });

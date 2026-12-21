@@ -622,7 +622,10 @@ function validate(rows, st, prev) {
 // the name goes into the copy too, for visitors who open it from a shared link (an address is not a name)
 const MARKS = { acute: "\u0301", grave: "\u0300", uml: "\u0308", circ: "\u0302", tilde: "\u0303", cedil: "\u0327" };
 // page titles as names: "Calexico Libraries Online            / All Locations", "Alad&iacute;"
-const tidyName = n => String(n || "").replace(/&([a-z])(acute|grave|uml|circ|tilde|cedil);/gi, (_, l, m) => (l + MARKS[m]).normalize("NFC")).replace(/&amp;/g, "&").replace(/\s{3,}\/.*$/, "").replace(/\s+/g, " ").trim();
+// and the ones that name a page, not a library: 20 Enterprise catalogs were all called "Home Room" (12.21.26). No name is
+// better: the site then shows the catalog's address.
+const NO_NAME = /^(home ?(room|page)?|main( page)?|welcome|catalog(ue)?|library catalog(ue)?|search|bento|default|untitled|[a-z]+_(all)?)$/i;
+const tidyName = n => String(n || "").replace(/&([a-z])(acute|grave|uml|circ|tilde|cedil);/gi, (_, l, m) => (l + MARKS[m]).normalize("NFC")).replace(/&amp;/g, "&").replace(/\s{3,}\/.*$/, "").replace(/\s+/g, " ").trim().replace(NO_NAME, "");
 const nameField = n => n && !/^[a-z0-9.-]+\.[a-z]{2,}(_.*)?$/i.test(n) ? `,"name":${JSON.stringify(n)}` : "";
 // Too few films with an IMDb rating means the list is full of books or music. IMDb's titles here are English, so a German
 // or Spanish shelf matches fewer (published ones: 25 to 39%, books: 5 to 7%); Reutlingen's 18,525 titles were read and
@@ -926,11 +929,14 @@ if (ROTATING) {
 const wanted = await wantedList();
 if (wanted === null && !ONLY) process.exit(4);
 const names = new Map(), asked = new Map(), urls = new Map();
-for (const [slug, name, at, url] of wanted || []) { names.set(slug, tidyName(name) || slug); asked.set(slug, at || 1); if (url) urls.set(slug, url); }
+// names.json: libraries whose catalog never says its name, looked up by hand
+const HAND_NAMES = readJson(new URL("./names.json", import.meta.url), {});
+for (const [slug, name, at, url] of wanted || []) { names.set(slug, HAND_NAMES[slug] || tidyName(name) || slug); asked.set(slug, at || 1); if (url) urls.set(slug, url); }
 // manual runs of reader libraries: ONLY_URLS="polaris.x.org_1-1033-0-0-1|https://x.org/polaris/?ctx=1.1033.0.0.1,..."
 for (const p of (process.env.ONLY_URLS || "").split(",").filter(Boolean)) { const i = p.indexOf("|"); if (i > 0) urls.set(p.slice(0, i), p.slice(i + 1)); }
 // libraries already copied stay fresh even if nobody has "requested" them lately (they were requested once)
-for (const [slug, e] of Object.entries(index)) if (!names.has(slug)) { if (e.name) e.name = tidyName(e.name); names.set(slug, e.name || slug); asked.set(slug, 0); }
+for (const [slug, e] of Object.entries(index)) { if (HAND_NAMES[slug]) e.name = HAND_NAMES[slug]; else if (e.name && !tidyName(e.name)) e.name = names.get(slug) || slug; }
+for (const [slug, e] of Object.entries(index)) if (!names.has(slug)) { if (e.name) e.name = tidyName(e.name) || slug; names.set(slug, e.name || slug); asked.set(slug, 0); }
 // a mirrored library is copied through its own catalog only while it is wanted or already copied
 for (const [bc, m] of Object.entries(MIRRORS)) if (index[bc] || names.has(bc)) { urls.set(m.reader, m.url); if (!names.has(m.reader)) { names.set(m.reader, index[bc]?.name || names.get(bc) || bc); asked.set(m.reader, asked.get(bc) || 1); } }
 let candidates = (ONLY ? ONLY.split(",") : [...names.keys()]).map(s => MIRRORS[s]?.reader || s).filter((s, i, a) => !MIRRORS[s] && a.indexOf(s) === i);

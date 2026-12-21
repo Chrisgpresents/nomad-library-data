@@ -72,6 +72,9 @@ Libraries of a consortium open the same catalog through their own address: Ohio'
 with the same shelf status, and each was read on its own. That was 61% of every Enterprise page and 35% of every Polaris
 page. `twins.json` lists such groups; one member is read and its copy fills the others (their own names, record links and
 covers stay). Rules, in `twins.mjs`:
+- `twins-hand.json`: the same library or catalog under two unrelated addresses (West Palm Beach's Encore and its classic catalog, Hawaii
+  old and new). `twins.mjs` looks inside one address only and adds these groups when it writes `twins.json`.
+- `names.json`: names looked up by hand for libraries whose catalog only says "Home Room" or "Home Page".
 - Twins must list the same titles **and** agree about the shelf beyond chance. Many catalogs show every library the same
   titles but its own branch's shelf status; those are always read on their own.
 - Every member is still read through its own address once every 30 days. If it no longer matches, it leaves the group

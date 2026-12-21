@@ -53,11 +53,23 @@ export function findTwins(ids, read) {
   }
   return groups.sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : 1));
 }
+// the same library or catalog under two unrelated addresses (an old one, an Encore next to its classic catalog): findTwins
+// compares inside one address only, so these are kept by hand in twins-hand.json and join the groups found
+export function withHand(groups, hand) {
+  const out = groups.map(g => [...g]);
+  for (const h of hand) {
+    const hit = out.filter(g => g.some(id => h.includes(id))), all = [...new Set([...hit.flat(), ...h])];
+    for (const g of hit) out.splice(out.indexOf(g), 1);
+    out.push(all);
+  }
+  return out;
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dir = process.argv[2], to = process.argv[3] || "twins.json";
   const ext = fs.readdirSync(dir).some(f => f.endsWith(".json.gz")) ? ".json.gz" : ".gz";
   const ids = fs.readdirSync(dir).filter(f => f.endsWith(ext)).map(f => f.slice(0, -ext.length));
-  const groups = findTwins(ids, id => { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, id + ext)))).rows; } catch { return null; } });
+  const found = findTwins(ids, id => { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, id + ext)))).rows; } catch { return null; } });
+  const groups = withHand(found, JSON.parse(fs.readFileSync(new URL("./twins-hand.json", import.meta.url), "utf8")));
   fs.writeFileSync(to, "[\n" + groups.map(g => " " + JSON.stringify(g)).join(",\n") + "\n]\n");
   console.log(`${groups.length} groups, ${groups.reduce((n, g) => n + g.length - 1, 0)} libraries filled by a neighbour's copy`);
 }

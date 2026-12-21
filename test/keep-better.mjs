@@ -41,4 +41,5 @@ ok(["open.www5.stadtbibliothek-reutlingen.de", "koha.sb-heilbronn.lmscloud.net",
 ok(["sierra.search.ideaexchange.org", "polaris.pac.sals.edu_72-1033-0-0-3", "polaris.catalogue.sasklibraries.ca", "vega.gwin.na2.iiivega.com"].every(s => floor(s) === 0.25), "English ones keep theirs");
 const tidyName = new Function(src.slice(src.indexOf("const MARKS ="), src.indexOf("const nameField")) + "; return tidyName;")();
 ok(tidyName("Calexico Libraries Online              / All Locations") === "Calexico Libraries Online" && tidyName("Alad&iacute;. Catalog") === "Aladí. Catalog" && tidyName("Wynne /  Cross County Library") === "Wynne / Cross County Library", "library names are tidied");
+ok(["Home Room", "Home Page", "BENTO", "DCL_", "MCML_ALL"].every(n => tidyName(n) === "") && tidyName("Home Township Library") === "Home Township Library" && tidyName("Main Street Library") === "Main Street Library", "a page's name is not a library's name");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import zlib from "node:zlib";
 import { spawn } from "node:child_process"; import http from "node:http"; import { fileURLToPath } from "node:url";
-import { compare, isTwin, stillTwin, leaders, findTwins, familyOf } from "../twins.mjs";
+import { compare, isTwin, stillTwin, leaders, findTwins, familyOf, withHand } from "../twins.mjs";
 
 const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
 const rows = (n, on, p = "") => Array.from({ length: n }, (_, i) => [p + "k" + i, "T" + i, "", "d", 2001, "https://c/x.jpg", on(i) ? 1 : 0, 0, "", 0, "", 0, 0, "", 0]);
@@ -19,6 +19,12 @@ test("same titles but each branch's own shelf status are not twins, however many
   assert.ok(!stillTwin(compare(a, b)));
 });
 test("a member library's smaller shelf is not a twin of the whole catalog", () => { assert.ok(!isTwin(compare(base, base.slice(0, 1500)))); });
+test("groups kept by hand join the ones found, each library in one group, the lead first", () => {
+  assert.deepEqual(withHand([["a", "b"], ["c", "d"]], [["a", "x"], ["y", "z"]]), [["c", "d"], ["a", "b", "x"], ["y", "z"]]);
+  const T = JSON.parse(fs.readFileSync(new URL("../twins.json", import.meta.url), "utf8")), H = JSON.parse(fs.readFileSync(new URL("../twins-hand.json", import.meta.url), "utf8"));
+  assert.equal(new Set(T.flat()).size, T.flat().length);
+  for (const h of H) assert.ok(T.some(g => h.every(id => g.includes(id))), "twins.json misses " + h);
+});
 test("groups stay inside one address; the first healthy member is read for the others", () => {
   const C = { "e.x.org_a": base, "e.x.org_b": drift, "e.x.org_c": rows(2000, () => rnd() < 0.1), "e.y.org_a": base };
   const g = findTwins(Object.keys(C), id => C[id]);

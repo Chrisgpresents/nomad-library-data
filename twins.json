@@ -47,7 +47,6 @@
  ["enterprise.elpasopl.ent.sirsi.net_default","enterprise.elpasopl.ent.sirsi.net_ma"],
  ["enterprise.fcls.ent.sirsi.net_default","enterprise.fcls.ent.sirsi.net_fcls"],
  ["enterprise.hatt.ent.sirsi.net_default","enterprise.hatt.ent.sirsi.net_default2e"],
- ["enterprise.hawaii.sdp.sirsi.net_default","enterprise.hawaii.sdp.sirsi.net_retheme"],
  ["enterprise.hcpl2.ent.sirsi.net_mcmlweb","enterprise.hcpl2.ent.sirsi.net_lsc"],
  ["enterprise.hepl.ent.sirsi.net_default","enterprise.hepl.ent.sirsi.net_home"],
  ["enterprise.idfalls.ent.sirsi.net_default","enterprise.idfalls.ent.sirsi.net_ifpl"],
@@ -80,7 +79,6 @@
  ["polaris.catalog.dallaslibrary.org_1-1033-0-0-6","polaris.catalog.dallaslibrary.org"],
  ["polaris.catalog.duluthlibrary.org","polaris.catalog.duluthlibrary.org_1-1033-0-0-7"],
  ["polaris.catalog.flls.org_1-1033-0-0-1","polaris.catalog.flls.org"],
- ["polaris.catalog.fortbendlibraries.gov","polaris.catalog.fortbendlibraries.gov_1-1033-0-0-2"],
  ["polaris.catalog.franklin.lib.oh.us","polaris.catalog.franklin.lib.oh.us_1-1033-0-0-6"],
  ["polaris.catalog.hcplc.org","polaris.catalog.hcplc.org_1-1033-0-0-6"],
  ["polaris.catalog.hendersonlibraries.com_1-1033-0-0-1","polaris.catalog.hendersonlibraries.com"],
@@ -153,5 +151,11 @@
  ["vega.middletown-lci.na5.iiivega.com","vega.portland-lci.na5.iiivega.com"],
  ["vega.ppld-mhud.na.iiivega.com","vega.mhud.na.iiivega.com"],
  ["vega.splash.na2.iiivega.com","vega.benicialibrary-splash.na2.iiivega.com"],
- ["enterprise.kingston.ent.sirsidynix.net.au_default","enterprise.libcat.kingston.vic.gov.au_default"]
+ ["enterprise.kingston.ent.sirsidynix.net.au_default","enterprise.libcat.kingston.vic.gov.au_default"],
+ ["sierra.millie.wpbpl.com","encore.discover.wpbpl.com"],
+ ["enterprise.hawaii.sdp.sirsi.net_default","enterprise.hawaii.sdp.sirsi.net_retheme","enterprise.hawaii.ent.sirsi.net_default"],
+ ["polaris.catalog.fortbendlibraries.gov","polaris.catalog.fortbendlibraries.gov_1-1033-0-0-2","polaris.catalog.fortbend.lib.tx.us"],
+ ["polaris.fcplcat.fairfaxcounty.gov_1-1033-0-0-1","polaris.fairfax-training.polarislibrary.com"],
+ ["enterprise.www.ffpubliclibrarycatalog.org_ff","enterprise.www.perhamlibrary.org_pe"],
+ ["koha.bpl.kohavt.org","koha.highgate.kohavt.org","koha.chelsealibrary.kohavt.org"]
 ]

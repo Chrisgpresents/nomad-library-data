@@ -35,6 +35,12 @@ put("mid", many(100, i => i < 88 ? "~9780000000001~~" : ""));
 const grown = (covers) => [...many(100, i => i < 88 ? "~9780000000001~~" : ""), ...many(15, i => i < covers ? "~9780000000001~~" : "", "n")];
 ok(guardCopy("mid", grown(6), "cl") === null, "15% more titles and more covers in all replaces the older copy (Poudre River)");
 ok(/covers on/.test(guardCopy("mid", many(105, i => i < 84 ? "~9780000000001~~" : "", "z"), "cl") || ""), "hardly bigger with fewer covers is still refused");
+// one failed shelf question made every disc look checked out (Staffordshire, 12.22.26)
+const out = many(100, "~9780000000001~~").map(r => [...r.slice(0, 6), 0, ...r.slice(7)]);
+put("shelf", many(100, "~9780000000001~~"));
+ok(/on the shelf/.test(guardCopy("shelf", out, "cl", { titles: false }) || ""), "a copy where nothing is on the shelf any more is refused");
+ok(guardCopy("shelf", out, "cl", { shelf: false }) === null, "a library that moves to its own catalog may lose its shelf status");
+put("never", out); ok(guardCopy("never", out, "cl") === null, "a catalog that never showed shelf status still publishes");
 // the rating check: English IMDb titles fit a German or Spanish shelf less well
 const floor = new Function(src.slice(src.indexOf("const NOT_ENGLISH"), src.indexOf("async function finishLibrary(")) + "; return ratedFloor;")();
 ok(["open.www5.stadtbibliothek-reutlingen.de", "koha.sb-heilbronn.lmscloud.net", "sierra.aladi.diba.cat", "enterprise.biblio.ville.sainte-julie.qc.ca_default"].every(s => floor(s) === 0.12), "non-English libraries get the lower rating bar");

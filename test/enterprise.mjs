@@ -123,3 +123,14 @@ test("a profile that shows no shelf status is asked 3 times, then left alone", a
   for (let i = 1; i <= 5; i++) n += (await page(lib, t, i, ctx)).length;
   assert.equal(n, 1500); assert.equal(asked, 3);
 });
+
+test("a shelf question that fails once is asked again, not saved as 'all checked out' (Staffordshire)", async () => {
+  const ctx = shelf(100), real = ctx.fetch; let asked = 0;
+  ctx.fetch = async (u) => {
+    if (!/loadavailability/.test(u)) return real(u);
+    if (!asked++) throw new Error("fetch failed");
+    return { ok: true, async text() { return JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ titleId: "k" + i, availableCount: "2", holdCount: "0" }))); } };
+  };
+  const rows = await page(libFromUrl("https://again.ent.sirsi.net/client/en_US/default/"), task(100, 300), 1, ctx);
+  assert.equal(asked, 2); assert.equal(rows.filter((r) => r.avail).length, 100);
+});

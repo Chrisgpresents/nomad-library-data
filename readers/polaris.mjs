@@ -188,7 +188,10 @@ async function partsOf(lib, f, ctx) {
   if (!listed) queue.push(STD[f]);
   while (queue.length) {
     const l = queue.shift();
-    const r = await results(lib, l, 1, ctx, true);
+    let r = await results(lib, l, 1, ctx, true);
+    // a slow search can answer "nothing" once: a filter the catalog's own menu lists is asked again before it's believed
+    // (Edison NJ, 12.22.26: 14 s per search; its 43,991 DVDs were missed and only 5,511 found by the word "dvd")
+    if (!r.total && (lim[f] || []).includes(l)) r = await results(lib, l, 1, ctx, true);
     if (!r.total) continue;
     if (ignored(r)) {
       const or = l.match(/^\(([^)]*)\)(.*)$/);   // OR not honoured here: one search per code

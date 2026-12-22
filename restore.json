@@ -1,0 +1,6 @@
+{
+ "polaris.lmxac.polarislibrary.com_1-1033-0-0-1": { "bad": 1797939891835, "from": "https://fa002ee0.nomad-library-copies.pages.dev/snap/polaris.lmxac.polarislibrary.com_1-1033-0-0-1.json.gz" },
+ "enterprise.stafford.ent.sirsidynix.net.uk_default": { "bad": 1797908860651, "from": "https://fa002ee0.nomad-library-copies.pages.dev/snap/enterprise.stafford.ent.sirsidynix.net.uk_default.json.gz" },
+ "polaris.catalog.clcohio.org_34": { "bad": 1797917016760, "only": "holds", "from": "https://fa002ee0.nomad-library-copies.pages.dev/snap/polaris.catalog.clcohio.org_34.json.gz" },
+ "polaris.catalog.clcohio.org_34-1033-0-0-13": { "bad": 1797917016760, "only": "holds", "from": "https://fa002ee0.nomad-library-copies.pages.dev/snap/polaris.catalog.clcohio.org_34-1033-0-0-13.json.gz" }
+}

@@ -234,7 +234,7 @@ function parseCells(html) {
 
 // A profile that shows no shelf status (London's shared default: "Not Available" for every title) is asked 3 times, not 300
 const SILENT = new Map();
-async function availability(lib, ctx, keys) {
+async function availability(lib, ctx, keys, again = true) {
   if (SILENT.get(lib.id) >= 3) return {};
   if (keys.length > AV) {
     const out = {};
@@ -262,6 +262,7 @@ async function availability(lib, ctx, keys) {
   } catch (e) {
     if (e.resting || e.budget) throw e;      // the catalog asked us to stop: this page is read again later, not saved as "all out"
     ctx.log && ctx.log("availability failed: " + e.message);
+    if (again) return availability(lib, ctx, keys, false);   // one missed answer made all of Staffordshire look checked out (12.22.26)
     return {};
   }
 }

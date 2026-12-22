@@ -78,3 +78,29 @@ test("a library that switched Encore off gets its shelf from its classic catalog
   assert.equal(d.rec, rec); assert.equal(d.rows.length, 2000); assert.equal(d.rows[0][0], "k0"); assert.equal(d.rows[0][5], mine[0][5]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("the one that's read shows hold counts if any does, a fill never wipes them, and restore.json puts a better copy back once", async () => {
+  const held = base.map((r, i) => [...r.slice(0, 7), i % 10 ? 0 : 3, ...r.slice(8)]);
+  const C = { "polaris.h.org_1": [...base, ["x" + 1, "T", "", "d", 2001, "", 1, 0, "", 0, "", 0, 0, "", 0]], "polaris.h.org_2": held };
+  assert.deepEqual(findTwins(Object.keys(C), id => C[id]), [["polaris.h.org_2", "polaris.h.org_1"]]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rest-")), snap = path.join(dir, "out/snap"), now = Date.now(); fs.mkdirSync(snap, { recursive: true });
+  const ids = ["a", "b", "c", "d"].map(x => "enterprise.r.example.org_" + x), index = {}, copy = (finished, rows) => ({ ver: finished, finished, total: rows.length, sc: "", rec: "https://r.example.org/{id}", sys: "enterprise", rows });
+  const put = (id, finished, rows) => { fs.writeFileSync(path.join(snap, id + ".json.gz"), zlib.gzipSync(JSON.stringify(copy(finished, rows)))); index[id] = { name: id, rec: "https://r.example.org/{id}", sys: "enterprise", finished, total: rows.length }; };
+  const bad = now - 36e5, was = now - 5 * 36e5;
+  put(ids[0], bad, base); put(ids[1], was, held); put(ids[2], bad, base.slice(0, 400)); put(ids[3], bad, base);
+  fs.writeFileSync(path.join(snap, "index.json"), JSON.stringify(index)); fs.writeFileSync(path.join(dir, "twins.json"), JSON.stringify([[ids[0], ids[1]]]));
+  const good = zlib.gzipSync(JSON.stringify(copy(was, held))); let sent = 0;
+  const site = http.createServer((q, s) => { if (q.url === "/good.json.gz") { sent++; s.writeHead(200, { "content-type": "application/gzip" }); return s.end(good); } s.writeHead(200, { "content-type": "application/json" }); s.end(q.url === "/api/want" ? '{"wanted":[]}' : "{}"); }).listen(0);
+  await new Promise(r => site.on("listening", r));
+  const at = `http://127.0.0.1:${site.address().port}`;
+  fs.writeFileSync(path.join(dir, "restore.json"), JSON.stringify({ [ids[2]]: { bad, from: at + "/good.json.gz" }, [ids[3]]: { bad, from: at + "/good.json.gz", only: "holds" } }));
+  const run = () => new Promise(done => { let o = ""; const p = spawn(process.execPath, [fileURLToPath(new URL("../crawl.mjs", import.meta.url)), "--out", path.join(dir, "out"), "--state", path.join(dir, "state")],
+    { env: { ...process.env, SITE_BASE: at, TWINS_FILE: path.join(dir, "twins.json"), RESTORE_FILE: path.join(dir, "restore.json"), GW_BURST: "0" } }); p.stdout.on("data", x => o += x); p.stderr.on("data", x => o += x); p.on("close", c => done(`${o}\nexit ${c}`)); });
+  const first = await run(), again = await run(); site.close();
+  assert.match(first, /exit 0/); assert.match(first, /filled 1 librar/); assert.match(again, /exit 3/, "nothing left to do"); assert.equal(sent, 2, "each restored once");
+  const read = id => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(snap, id + ".json.gz")))), holds = id => read(id).rows.filter(r => r[7] === 3).length;
+  assert.equal(holds(ids[1]), 200, "the filled copy keeps its hold counts"); assert.equal(read(ids[1]).finished, bad);
+  assert.equal(read(ids[2]).rows.length, 2000); assert.equal(read(ids[2]).finished, was);
+  assert.equal(holds(ids[3]), 200); assert.equal(read(ids[3]).finished, bad, "only the hold counts came back");
+  fs.rmSync(dir, { recursive: true, force: true });
+});

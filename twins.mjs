@@ -48,7 +48,9 @@ export function findTwins(ids, read) {
     let left = list.map(id => ({ id, rows: read(id) })).filter(x => x.rows?.length >= 300).sort((a, b) => b.rows.length - a.rows.length);
     while (left.length > 1) {
       const lead = left.shift(), same = left.filter(x => isTwin(compare(lead.rows, x.rows)));
-      if (same.length) { groups.push([lead.id, ...same.map(x => x.id)]); left = left.filter(x => !same.includes(x)); }
+      // the one that's read should be one that shows hold counts, if any does (Worthington, 12.22.26)
+      const holds = x => x.rows.some(r => r[7] > 0), all = [lead, ...same], first = all.find(holds) || lead;
+      if (same.length) { groups.push([first.id, ...all.filter(x => x !== first).map(x => x.id)]); left = left.filter(x => !same.includes(x)); }
     }
   }
   return groups.sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : 1));

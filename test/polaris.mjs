@@ -176,3 +176,16 @@ test("Baltimore County's own page theme is read, with '(DVD)' taken off the titl
   const rows = await R.page(lib, plan.find((t) => t.f === "d"), 1, ctx);
   assert.deepEqual(rows.map((r) => [r.id, r.title, r.disc, r.avail]), [["31", "HEAT", 2026, 1], ["32", "Us (2019)", 2026, 1]]);
 });
+
+test("a filter from the catalog's own menu that finds nothing is asked again before it's believed (Edison NJ)", async () => {
+  const R = await load(); let n = 0;
+  const lib = R.libFromUrl("https://slow.example.org/polaris/");
+  const ctx = pac(menu([["TOM=dvd", "DVD"], ["TOM=vgm", "Video Game"]]), (limit, term) => {
+    if (limit === "TOM=dvd") return n++ ? list(43991, [block(1, "Heat", "d")]) : "";
+    if (limit === "TOM=vgm") return list(5, [block(9, "Halo", "g")]);
+    if (term === "dvd") return list(7800, [block(1, "Heat", "d")]);
+    return EVERYTHING;
+  });
+  const d = (await R.plan(lib, ctx)).find((t) => t.f === "d");
+  assert.deepEqual([d.count, d.parts.map((p) => p.lim).join()], [43991, "TOM=dvd"]);
+});

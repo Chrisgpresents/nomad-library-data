@@ -189,3 +189,23 @@ test("a filter from the catalog's own menu that finds nothing is asked again bef
   const d = (await R.plan(lib, ctx)).find((t) => t.f === "d");
   assert.deepEqual([d.count, d.parts.map((p) => p.lim).join()], [43991, "TOM=dvd"]);
 });
+
+// Cornwall ON, Rivershare and lpl, 12.23.26: ajaxresults sends you back to the search page until the results page was opened in the session
+test("a catalog that answers its list only after the results page was opened is read; others don't pay the extra request", async () => {
+  for (const picky of [true, false]) {
+    const R = await load();
+    const lib = R.libFromUrl("https://picky.example.org/polaris/");
+    const ctx = pac(menu([["TOM=dvd", "DVD"]]), () => list(1, [block(10, "Alien", "d", 1979)]));
+    const real = ctx.fetch.bind(ctx); let opened = 0;
+    ctx.fetch = async (url, init = {}) => {
+      const u = new URL(url);
+      if (/searchresults\.aspx$/i.test(u.pathname) && !u.searchParams.get("limit")) { opened++; ctx.calls.push(url); return { status: 200, ok: true, headers: { get: () => null, getSetCookie: () => ["seen=1; path=/"] }, async text() { return "<html>results page</html>"; } }; }
+      if (picky && /ajaxresults\.aspx$/i.test(u.pathname) && !/seen=1/.test(init.headers?.cookie || "")) { ctx.calls.push(url); return { status: 200, ok: true, headers: { get: () => null, getSetCookie: () => [] }, async text() { return "<html>" + "search page ".repeat(3000) + "</html>"; } }; }
+      return real(url, init);
+    };
+    const task = { f: "d", parts: [{ lim: "TOM=dvd", sort: "PD", pages: 1, count: 1 }] };
+    const rows = await R.page(lib, task, 1, ctx);
+    assert.deepEqual(rows.map((r) => r.title), ["Alien"]);
+    assert.equal(opened, picky ? 1 : 0);
+  }
+});

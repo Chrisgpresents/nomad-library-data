@@ -49,6 +49,9 @@ export function recordTemplate(lib) { return (BASES.get(lib.id) || lib.base) + "
 
 // ---- session handling (cookies kept by hand; redirects followed by hand)
 const sessions = new Map();
+// Cornwall ON, lpl and Rivershare answer the list only after the results page itself was opened in the
+// session; without that ajaxresults sends you back to the search page. Learned per library, so nobody else pays the extra request. (12.23.26)
+const OPEN_PAGE = new Set();
 function cookiesFrom(res, jar) {
   const list = res.headers.getSetCookie ? res.headers.getSetCookie() : (res.headers.get("set-cookie") || "").split(/,(?=\s*[\w.-]+=)/);
   for (const c of list) { const kv = c.split(";")[0].trim(); const i = kv.indexOf("="); if (i > 0) jar[kv.slice(0, i)] = kv.slice(i + 1); }
@@ -89,6 +92,7 @@ async function openSearch(lib, limit, ctx, sort, term) {
         if (real !== BASES.get(lib.id) && new URL(real).host === lib.host) { ctx.log(`  polaris ${lib.host}: searches answer at ${real}`); BASES.set(lib.id, real); }
         continue;
       }
+      if (OPEN_PAGE.has(lib.id)) { const p = await ctx.fetch(url, { redirect: "manual", headers: { cookie: cookieHeader(jar), accept: "text/html" } }); cookiesFrom(p, jar); await p.text(); }
       break; // redirect back to searchresults.aspx: search is stored in the session now
     }
     if (res.status >= 400) throw new Error("HTTP " + res.status + " " + url);
@@ -111,6 +115,11 @@ async function results(lib, limit, n, ctx, fresh, sort = "PD", term = "*") {
   if (!m) {
     if (!/title\.aspx\?[^"]*\bcn=\d+/i.test(html) && html.length < 20000 && fresh) return { html, total: 0 }; // zero hits answers a bare fragment
     if (!fresh) return results(lib, limit, n, ctx, true, sort, term); // session expired
+    if (!OPEN_PAGE.has(lib.id)) {
+      OPEN_PAGE.add(lib.id);
+      try { const r = await results(lib, limit, n, ctx, true, sort, term); ctx.log(`  polaris ${lib.host}: lists answer only after the results page is opened`); return r; }
+      catch (e) { OPEN_PAGE.delete(lib.id); throw e; }
+    }
     throw new Error("no result list in answer (" + html.length + " bytes): " + html.replace(/\s+/g, " ").slice(0, 400));
   }
   return { html, total: +m[1].replace(/,/g, ""), partial: r_isCap(+m[1].replace(/,/g, "")) };

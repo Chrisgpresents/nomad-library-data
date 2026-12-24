@@ -662,7 +662,8 @@ async function finishLibrary(slug, st, name, index) {
   if (degraded > rows.length * 0.02) problems.push(`ratings lookup failed for ${degraded} titles`);
   // The exception in retry.json for a whole system ("polaris") was meant for books copied as games: it doesn't cover films.
   // Edison (NJ) went from 48,046 titles to 9,820 through it, because its DVD filter came back empty once (12.22.26).
-  if (!RETRY[slug]) {
+  // A library named in retry.json isn't excused either (Cornwall ON lost 5,937 DVDs that way, 12.24.26): a drop on purpose goes in guard-accept.json.
+  {
     const before = (publishedCopy(slug)?.rows || []).filter(r => r[3] !== "g").length;
     if (before >= 500 && films < before * 0.6 && !GUARD_ACCEPT[slug]) problems.push(`${films} films is far below the previous copy (${before})`);
   }

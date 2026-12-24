@@ -209,3 +209,19 @@ test("a catalog that answers its list only after the results page was opened is 
     assert.equal(opened, picky ? 1 : 0);
   }
 });
+
+// Cornwall ON, 12.24.26: "all formats" stops at 10,000, and 9,623 DVDs looked like the whole catalog
+test("a working filter with nearly as many hits as a capped 'all formats' is kept; an ignored one is still skipped", async () => {
+  for (const works of [true, false]) {
+    const R = await load();
+    const lib = R.libFromUrl("https://capped.example.org/polaris/");
+    const ctx = pac(menu([["TOM=dvd", "DVD"]]), (limit, term) => {
+      if (term !== "*") return list(3, [block(5, "A book", "k")]);
+      if (limit === "TOM=*") return list(10000, [block(1, "Some book", "k"), block(2, "Another book", "k")]);
+      if (limit === "TOM=dvd") return list(9623, works ? [block(10, "Alien", "d", 1979), block(11, "Heat", "d", 1995)] : [block(3, "Third book", "k"), block(4, "Fourth book", "k")]);
+      return "";
+    });
+    const d = (await R.plan(lib, ctx)).find((t) => t.f === "d");
+    assert.equal(d?.count ?? 0, works ? 9623 : 0);
+  }
+});

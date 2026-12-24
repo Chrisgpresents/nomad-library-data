@@ -191,7 +191,10 @@ async function partsOf(lib, f, ctx) {
   // same first records as "all formats", or as many hits as the whole catalog = the filter did nothing. (The second test
   // caught Denver, Topeka, Torrance, Pierce County and Davis County, where an ignored TOM=vgm came back in another order
   // and 80,000 to 100,000 books were copied as games until 12.2.26.)
-  const ignored = (r) => (!!all.ids && ids(r.html) === all.ids) || (all.total >= 5000 && r.total >= all.total * 0.9);
+  // "All formats" can stop at the retrieval limit: Cornwall ON says 10,000 for everything and has 9,623 DVDs, so its working
+  // DVD filter was skipped (12.24.26, 11,911 titles -> 5,982). A page whose format icons are nearly all this format proves the filter works.
+  const proven = (r) => { const icons = r.html.split(ROW).slice(1).map((x) => (x.match(ICON) || [])[1] || ""); return f !== "v" && icons.length > 0 && icons.filter((a) => iconFormat(a) === f).length >= icons.length * 0.9; };
+  const ignored = (r) => (!!all.ids && ids(r.html) === all.ids) || (all.total >= 5000 && r.total >= all.total * 0.9 && !(r_isCap(all.total) && proven(r)));
   const queue = [...(lim[f] || [])];
   const listed = f === "v" || Object.values(lim).flat().some((v) => v.toLowerCase().replace(/\bnot\b.*$/, "").includes(STD[f].toLowerCase()));   // "(TOM=dvd) not (TOM=brd)" lists dvd only
   if (!listed) queue.push(STD[f]);

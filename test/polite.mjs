@@ -98,10 +98,25 @@ test("a closed door (403 at first contact) is an answer; a 403 after good answer
   const w = world({ answer: () => res(403) });
   await assert.rejects(w.get("shut.lib.org"), e => e.permanent && !e.resting);
   assert.equal(w.p.resting("shut.lib.org"), 0);
+  assert.equal(w.stats.http403, 1);
   const v = world({ answer: (u, n) => n < 3 ? res(200) : res(403) });
   await v.get("open.lib.org"); await v.get("open.lib.org");
   await assert.rejects(v.get("open.lib.org"), e => e.resting);
   assert.ok(v.p.resting("open.lib.org") > v.t);
+  assert.equal(v.stats.http403, 1);
+});
+
+test("Gold Coast: a 403 on the first resumed page stops the next page waiting for its turn", async () => {
+  const host = "catalog.example.org", w = world({ answer: () => res(403) });
+  const page = n => w.p.request(host, `https://${host}/page/${n}`, {}, { resuming: true });
+  const got = await Promise.allSettled([page(77), page(78)]);
+  assert.equal(w.calls.length, 1);
+  assert.ok(got.every(g => g.status === "rejected" && g.reason.resting));
+  assert.equal(w.stats.http403, 1);
+  const next = w.make();
+  assert.ok(next.resting(host) > w.t);
+  await assert.rejects(next.request(host, `https://${host}/page/77`), e => e.resting);
+  assert.equal(w.calls.length, 1);
 });
 
 test("a server error gets one retry 20 s later; three failed requests rest that address only", async () => {

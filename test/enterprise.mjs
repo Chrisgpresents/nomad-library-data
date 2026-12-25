@@ -2,7 +2,7 @@
 //   node --test test/enterprise.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { libFromUrl, plan, page } from "../readers/enterprise.mjs";
+import { libFromUrl, plan, page, recordTemplate } from "../readers/enterprise.mjs";
 
 // one facet value the way the left-hand navigator shows it
 const facet = (name, label, count, code = label) =>
@@ -26,6 +26,60 @@ function ctxFor(handler) {
   };
 }
 const qfOf = (u) => decodeURIComponent((u.searchParams.get("qf") || "").replace(/\+/g, " ")).split("\t");
+
+test("Enterprise keeps the pasted locale in record links and the same library id across locales", () => {
+  const origin = "https://librarycatalogue.goldcoast.qld.gov.au";
+  const base = origin + "/client/en_AU/default";
+  const lib = libFromUrl(base + "/search/detailnonmodal/ent:$002f$002fSD_ILS$002f0$002fSD_ILS:214408/one?qu=test");
+  assert.equal(lib.base, base);
+  assert.equal(lib.id, libFromUrl(origin + "/client/en_US/default/").id);
+  assert.ok(recordTemplate(lib).startsWith(base + "/search/detailnonmodal/"));
+  const pt = "https://biblartepac.gulbenkian.pt/client/pt_PT/default";
+  assert.equal(libFromUrl(pt + "/default/qu$003dAUTHOR$0026te$003dILS").base, pt);
+  assert.equal(libFromUrl(origin).base, origin + "/client/en_US/default");
+  assert.equal(libFromUrl(origin + "/client/boone").base, origin + "/client/en_US/boone");
+  assert.equal(libFromUrl(origin + "/client/rss/hitlist/FPL/qu=test").base, origin + "/client/en_US/FPL");
+});
+
+test("Brisbane uses en_AU and the mixed-case profile for planning, resumed pages and availability", async () => {
+  const base = "https://library-brisbane.ent.sirsidynix.net.au/client/en_AU/eLibCat";
+  const lib = libFromUrl(base);
+  const ctx = ctxFor(u => u.searchParams.has("qf") ? resultsPage(1, cell(0, "42", "Heat")) :
+    resultsPage(2, "", facet("FORMAT", "DVD", 1) + facet("FORMAT", "Blu-ray", 1)));
+  const [dvd] = await plan(lib, ctx);
+  assert.equal(lib.id, "enterprise.library-brisbane.ent.sirsidynix.net.au_elibcat");
+  assert.equal(dvd.base, base);
+  const resumed = libFromUrl(new URL(base).origin + "/client/eLibCat");
+  assert.equal(resumed.id, lib.id);
+  const rows = await page(resumed, dvd, 1, ctx);
+  assert.equal(rows[0].id, "42");
+  assert.equal(ctx.calls.length, 3);
+  assert.ok(ctx.calls.every(url => url.startsWith(base + "/search/")));
+  assert.match(ctx.calls[2], /loadavailability/);
+});
+
+test("a bare address can redirect to a different locale on the same default profile", async () => {
+  const origin = "https://catalog.example.org", base = origin + "/client/pt_PT/default";
+  const lib = libFromUrl(origin);
+  const ctx = { async fetch(url) {
+    if (url === origin + "/") return { url: base + "/" };
+    return { async text() { return url.startsWith(base + "/") ? facet("FORMAT", "Blu-ray", 5) : ""; } };
+  } };
+  const [task] = await plan(lib, ctx);
+  assert.equal(task.base, base);
+  assert.ok(recordTemplate(lib).startsWith(base + "/search/"));
+});
+
+test("a redirect to the same locale and profile does not repeat the search", async () => {
+  const base = "https://catalog.example.org/client/en_GB/default";
+  const calls = [];
+  const ctx = { async fetch(url) {
+    calls.push(url);
+    return { url: base + "/", async text() { return ""; } };
+  } };
+  await assert.rejects(plan(libFromUrl(base), ctx), /no facets found/);
+  assert.deepEqual(calls, [base + "/search/results?qu=&ps=2", "https://catalog.example.org/"]);
+});
 
 test("Detroit: no format facet, so films come from the 'videorecording' item categories and every electronic game category counts", async () => {
   const lib = libFromUrl("https://detp.ent.sirsi.net/client/en_US/default/");

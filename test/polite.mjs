@@ -255,3 +255,14 @@ test("a catalog that shows its front page but refuses the search is asked less a
   await assert.rejects(w.get("closed.sharedcat.org", "/search"), /resting/);
   assert.equal(Math.round((w.p.resting("closed.sharedcat.org") - w.t) / H), 6, "a finished copy forgives");
 });
+
+test("a catalog that refused us lately is known, so its neighbours on the shared server are read first", async () => {
+  const w = world({ answer: u => /search/.test(u) ? res(403) : res(200) });
+  for (const h of ["closed.sharedcat.org", "alone.org"]) { await w.get(h, "/home"); await assert.rejects(w.get(h, "/search"), /resting/); }
+  w.p = w.make();                                                    // the next slice: only the saved file remembers
+  assert.equal(w.p.refusedLately("closed.sharedcat.org"), true);
+  assert.equal(w.p.refusedLately("open.sharedcat.org"), false, "a neighbour didn't refuse");
+  assert.equal(w.p.refusedLately("alone.org"), false, "nobody shares its server, so nobody waits for it");
+  w.t += 14 * 864e5 + 1;
+  assert.equal(w.p.refusedLately("closed.sharedcat.org"), false, "after two weeks it gets its turn again");
+});

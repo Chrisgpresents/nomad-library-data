@@ -226,5 +226,7 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
   const sideBySide = host => Math.max(1, Math.ceil(Math.max(LIB, Math.min(load().robots[host]?.delay || 0, MAX_DELAY) * 1e3) / SRV));
   // a whole copy came through: earlier refusals by this address are forgiven
   const finished = host => { if (load().no?.[host]) { delete S.no[host]; save(); } };
-  return { request, resting, finished, summary, keys, sideBySide, declined };
+  // refused us in the last 14 days, on a server it shares with other libraries: read after its neighbours (crawl.mjs)
+  const refusedLately = (host, t = now()) => { const c = load().no?.[host]; return !!c && parentKey(host) !== host && t - c.at < 14 * 864e5; };
+  return { request, resting, refusedLately, finished, summary, keys, sideBySide, declined };
 }

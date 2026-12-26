@@ -1022,13 +1022,15 @@ for (const slug of candidates) {
   const stuckRetry = meta.attempts >= MAX_ATTEMPTS && meta.lastFailAt && now > meta.lastFailAt + stuckWait(meta.error);
   if (meta.attempts >= MAX_ATTEMPTS && !stuckRetry && !ONLY) { status.libraries[slug] = { ...meta, state: "stuck" }; continue; }
   if (meta.lastFailAt && !stuckRetry && now < meta.lastFailAt + backoffMs(meta.attempts || 1) && !ONLY) { waiting.push(slug); continue; }
-  queue.push({ slug, need, askedAt: asked.get(slug) ?? 0, finished: need === "topup" ? (idx.topped || idx.finished) : full, resume: !!st0 });
+  queue.push({ slug, need, askedAt: asked.get(slug) ?? 0, finished: need === "topup" ? (idx.topped || idx.finished) : full, resume: !!st0, last: need === "refresh" && isReader(slug) && polite.refusedLately(hostOf(slug)) });
 }
 // new requests first (oldest request first, so nobody starves), then refreshes oldest copy first
 // readers first: their copies take a minute or two and use the library's own catalog, not the BiblioCommons gateway
 // on the gateway line: top-ups first (a few requests each), then new libraries, then full refreshes
 const RANK = { topup: 0, new: 1, refresh: 2 };
-queue.sort((a, b) => (isReader(b.slug) - isReader(a.slug)) || (a.need === b.need ? (a.need === "new" ? a.askedAt - b.askedAt : a.finished - b.finished) : RANK[a.need] - RANK[b.need]));
+// a catalog that refused us lately goes after its neighbours: one refusal rests the whole shared server for 6 hours, and the same
+// library asked first at midnight cost about 250 SirsiDynix libraries their night again and again (hcpl2, 12.24 and 12.26.26)
+queue.sort((a, b) => (isReader(b.slug) - isReader(a.slug)) || (!!a.last - !!b.last) || (a.need === b.need ? (a.need === "new" ? a.askedAt - b.askedAt : a.finished - b.finished) : RANK[a.need] - RANK[b.need]));
 // right after a block, leave the gateway alone for a while; the reader libraries still get copied this slice
 const gatewayPaused = !ONLY && (status.gateway.pauseUntil || 0) > now;
 const dropGateway = () => { for (let i = queue.length - 1; i >= 0; i--) if (!isReader(queue[i].slug)) queue.splice(i, 1); };

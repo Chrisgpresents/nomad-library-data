@@ -225,3 +225,19 @@ test("a working filter with nearly as many hits as a capped 'all formats' is kep
     assert.equal(d?.count ?? 0, works ? 9623 : 0);
   }
 });
+
+// Cobleskill NY, 12.27.26: its menu lists no disc formats, and dvd, brd and vgm all answered the same 42,898 books and e-books
+test("a code the menu doesn't list that answers other things is skipped, and the word search finds the discs", async () => {
+  const R = await load();
+  const lib = R.libFromUrl("https://unlisted.example.org/polaris/");
+  const books = Array.from({ length: 30 }, (_, i) => block(100 + i, "Book " + i, "k"));
+  const ctx = pac(menu([["TOM=pgr", "Video - All Libraries"]]), (limit, term) => {
+    if (limit === "TOM=*" && term === "dvd") return list(2, [block(10, "Alien", "d", 1979), block(11, "Heat", "d", 1995)]);
+    if (limit === "TOM=*" && term === "*") return list(500000, [block(1, "Some book", "k")]);
+    if (/^TOM=(dvd|brd|vgm)$/.test(limit)) return list(42898, books);
+    return "";
+  });
+  const plan = await R.plan(lib, ctx);
+  assert.equal(plan.some((t) => t.count > 1000), false);
+  assert.equal(plan.find((t) => t.f === "d")?.parts[0].term, "dvd");
+});

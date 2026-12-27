@@ -195,6 +195,10 @@ async function partsOf(lib, f, ctx) {
   // DVD filter was skipped (12.24.26, 11,911 titles -> 5,982). A page whose format icons are nearly all this format proves the filter works.
   const proven = (r) => { const icons = r.html.split(ROW).slice(1).map((x) => (x.match(ICON) || [])[1] || ""); return f !== "v" && icons.length > 0 && icons.filter((a) => iconFormat(a) === f).length >= icons.length * 0.9; };
   const ignored = (r) => (!!all.ids && ids(r.html) === all.ids) || (all.total >= 5000 && r.total >= all.total * 0.9 && !(r_isCap(all.total) && proven(r)));
+  // A code the menu doesn't list can answer some other list instead: Cobleskill NY gives the same 42,898 books and e-books for
+  // dvd, brd and vgm (not its "all formats" list, so the tests above miss it), and 39,000 books were copied as Blu-rays (12.27.26).
+  const FITS = f === "g" ? /game|software/i : /dvd|blu-?ray|4k|uhd|video|dis[ck]|movie|film/i;
+  const other = (r) => { const icons = r.html.split(ROW).slice(1).map((x) => (x.match(ICON) || [])[1] || "").filter(Boolean); return f !== "v" && icons.length >= 20 && icons.filter((a) => FITS.test(a) && !/music/i.test(a)).length < icons.length * 0.1; };
   const queue = [...(lim[f] || [])];
   const listed = f === "v" || Object.values(lim).flat().some((v) => v.toLowerCase().replace(/\bnot\b.*$/, "").includes(STD[f].toLowerCase()));   // "(TOM=dvd) not (TOM=brd)" lists dvd only
   if (!listed) queue.push(STD[f]);
@@ -205,6 +209,7 @@ async function partsOf(lib, f, ctx) {
     // (Edison NJ, 12.22.26: 14 s per search; its 43,991 DVDs were missed and only 5,511 found by the word "dvd")
     if (!r.total && (lim[f] || []).includes(l)) r = await results(lib, l, 1, ctx, true);
     if (!r.total) continue;
+    if (!(lim[f] || []).includes(l) && l === STD[f] && other(r)) { ctx.log(`  polaris ${lib.host}: ${l} isn't in the menu and lists other things, skipped`); continue; }
     if (ignored(r)) {
       const or = l.match(/^\(([^)]*)\)(.*)$/);   // OR not honoured here: one search per code
       if (or) queue.unshift(...or[1].split(/\s+OR\s+/i).map((c) => c.trim() + or[2]));

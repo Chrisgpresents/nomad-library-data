@@ -48,4 +48,12 @@ ok(["sierra.search.ideaexchange.org", "polaris.pac.sals.edu_72-1033-0-0-3", "pol
 const tidyName = new Function(src.slice(src.indexOf("const MARKS ="), src.indexOf("const nameField")) + "; return tidyName;")();
 ok(tidyName("Calexico Libraries Online              / All Locations") === "Calexico Libraries Online" && tidyName("Alad&iacute;. Catalog") === "Aladí. Catalog" && tidyName("Wynne /  Cross County Library") === "Wynne / Cross County Library", "library names are tidied");
 ok(["Home Room", "Home Page", "BENTO", "DCL_", "MCML_ALL"].every(n => tidyName(n) === "") && tidyName("Home Township Library") === "Home Township Library" && tidyName("Main Street Library") === "Main Street Library", "a page's name is not a library's name");
+// 12) pages went missing on the way (Eastern Shore MD, 12.28.26): the catalog still counts what the published copy has
+{
+  const { validate } = new Function("RETRY", "GUARD_ACCEPT", src.slice(src.indexOf("function validate("), src.indexOf("// the name goes into the copy too")) + "; return { validate };")({}, { accepted: "on purpose" });
+  const v = (got, count, had, slug = "x") => validate(many(got, ""), { slug, rec: "r", fmts: { d: { count } } }, had ? { total: had } : undefined).join();
+  ok(/1925 titles arrived of 2808/.test(v(1925, 2808, 2805)), "a copy that lost a third of its pages is refused");
+  ok(!v(2790, 2808, 2805) && !v(1925, 1930, 2805), "a whole copy passes, and so does a catalog that really shrank");
+  ok(!v(1500, 3000, 1550) && !v(1925, 2808, 0) && !v(1925, 2808, 2805, "accepted"), "overlapping formats, a first copy and guard-accept.json pass");
+}
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

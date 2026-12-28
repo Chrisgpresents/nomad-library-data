@@ -255,9 +255,10 @@ export function cutUpc(cover) {
   const i = (cover.match(/isbn=(\d{9}[\dX])(?![\dX])/i) || [])[1] || "";
   return i && !isbn10ok(i) ? i : "";
 }
+// "ISBN" too: Yolo County files the disc number there (031398351078), so 6,437 of its titles had a dead cover link (12.28.26)
 export function standardNos(t) {
   const out = [];
-  for (const m of t.matchAll(/bibInfoLabel">\s*(?:Standard No\.|UPC|Music No\.)\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/gi)) for (const d of m[1].matchAll(/\d{12,14}/g)) out.push(d[0]);
+  for (const m of t.matchAll(/bibInfoLabel">\s*(?:Standard No\.|UPC|Music No\.|ISBN)\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/gi)) for (const d of m[1].matchAll(/\d{12,14}/g)) out.push(d[0]);
   return out;
 }
 

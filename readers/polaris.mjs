@@ -294,6 +294,10 @@ export async function page(lib, task, n, ctx) {
   if (!part) return [];
   const { html } = await results(lib, part.lim, local, ctx, false, part.sort || "PD", part.term || "*");
   const blocks = html.split(ROW).slice(1);
+  // An answer without titles in the middle of a list is a failed page, not an empty one: it's asked again later. Counted as
+  // read, 70 pages in a row went missing at Eastern Shore MD (28,050 titles -> 19,255, 12.28.26). Only the last page may be
+  // empty, when the list got shorter while it was being read.
+  if (!blocks.length && !(local > 1 && local === part.pages)) throw new Error(`page ${local} of ${part.pages} came back without titles`);
   const rows = [];
   for (const b of blocks) {
     const cn = b.match(/title\.aspx\?[^"]*?\bcn=(\d+)/i);

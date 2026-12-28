@@ -616,6 +616,9 @@ function validate(rows, st, prev) {
   // a copy made before its reader was fixed (retry.json) may have been too big: books copied as games, a whole consortium
   const fixedAt = Date.parse(RETRY[String(st.slug || "").split(".")[0]] || "") || 0;
   if (prev?.total && !(prev.finished < fixedAt) && rows.length < prev.total * 0.6) problems.push(`${rows.length} titles is far below the previous copy (${prev.total})`);
+  // The catalog still counts about what the published copy has, but a fifth or more of it didn't arrive: pages went missing on
+  // the way (Eastern Shore MD: 19,255 of 28,079, the copy before had 28,050; 12.28.26). Catalogs whose formats overlap never had 90%.
+  if (expected && prev?.total >= expected * 0.9 && rows.length < Math.min(expected, prev.total) * 0.8 && !GUARD_ACCEPT[st.slug]) problems.push(`${rows.length} titles arrived of ${expected}, the previous copy has ${prev.total}`);
   return problems;
 }
 

@@ -294,3 +294,10 @@ test("Las Vegas: Blu-rays by their hidden code, covers from the Content Cafe dis
   assert.equal(d[0].cover, "https://secure.syndetics.com/index.aspx?isbn=9798886074222/MC.GIF&client=lvcclibdist&upc=");
   assert.equal(d[1].cover, "");
 });
+
+test("Yolo County: the whole disc number sits under the label ISBN", async () => {
+  const R = await load();
+  const rec = `<tr><td valign="top" width="20%"  class="bibInfoLabel">ISBN</td>\n<td class="bibInfoData">\n031398351078 </td></tr>`;
+  assert.deepEqual(R.standardNos(rec), ["031398351078"]);
+  assert.deepEqual(R.standardNos(rec.replace("031398351078", "0306406152")), [], "a book's ISBN-10 is no disc number");
+});

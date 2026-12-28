@@ -241,3 +241,14 @@ test("a code the menu doesn't list that answers other things is skipped, and the
   assert.equal(plan.some((t) => t.count > 1000), false);
   assert.equal(plan.find((t) => t.f === "d")?.parts[0].term, "dvd");
 });
+
+test("a page that comes back without titles in the middle of a list is a failed page, not a read one (Eastern Shore MD)", async () => {
+  const R = await load();
+  const lib = R.libFromUrl("https://pac.example.org/polaris/");
+  const ctx = pac(menu([["TOM=dvd", "DVD"]]), (l, t, p) => p === 2 || p === 4 ? "<div></div>" : list(400, [block(p, "Film " + p, "d")]));
+  const task = { f: "d", parts: [{ lim: "TOM=dvd", sort: "PD", pages: 4, count: 400 }] };
+  assert.equal((await R.page(lib, task, 1, ctx)).length, 1);
+  await assert.rejects(R.page(lib, task, 2, ctx), /page 2 of 4 came back without titles/);
+  assert.equal((await R.page(lib, task, 3, ctx)).length, 1);
+  assert.deepEqual(await R.page(lib, task, 4, ctx), [], "the last page may be empty: the list got shorter meanwhile");
+});

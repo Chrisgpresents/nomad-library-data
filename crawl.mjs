@@ -760,7 +760,8 @@ function seedTags(bc) {
 const mergeTags = (now, before) => before ? [...new Set([...(now || "").split(","), ...before.split(",")].filter(Boolean))].join(",") : now;
 // not one title on the shelf in a whole copy: the catalog's lists carry no shelf status, so the page must not say
 // "checked out" about every title (Allegheny, San Francisco, San Mateo, Toledo...: nomad-library #110)
-const noShelf = rows => rows.length > 50 && !rows.some(r => r[6]);
+// (a handful out of thousands is none: Eastern Shore MD 4 of 28,050, Fairfax VA 5 of 5,552, all the rest "checked out"; 12.28.26)
+const noShelf = rows => { let n = 0; for (const r of rows) if (r[6]) n++; return rows.length > 50 && n < Math.max(1, rows.length >= 1000 ? rows.length * 0.002 : 1); };
 // a published mirror copy whose titles lost their covers or genre tags gets them back from the seed now, not at its
 // next refresh (Chicago waited 17 days for its 1,079 foreign films), and says so when it has no shelf status
 function repairMirror(bc, G) {

@@ -71,6 +71,17 @@ test("Salt Lake County: no Blu-ray filter is honoured, so Blu-rays come from a k
   assert.deepEqual(d.map((r) => [r.id, r.f, r.title]), [["10", "d", "Alien"]]);
 });
 
+test("Seattle: most discs don't say 'dvd', so the words of the description are searched too, for that library only", async () => {
+  const answers = (limit, term) => limit === "TOM=*" && term === "dvd" ? list(200, [block(30, "Twin Peaks", "d", 2010), block(31, "Fargo", "d", 2009)])
+    : limit === "TOM=*" && term === "videodisc" ? list(300, [block(30, "Twin Peaks", "d", 2010), block(40, "Tampopo", "d", 2006), block(41, "Ran", "b", 2011), block(42, "A book about videodiscs", "k")])
+    : limit === "TOM=*" && term === "videodiscs" ? list(0, []) : EVERYTHING;
+  const go = async (url) => { const R = await load(), lib = R.libFromUrl(url), ctx = pac(menu([["TOM=bks", "Book"]]), answers); return { R, lib, ctx, d: (await R.plan(lib, ctx)).find((t) => t.f === "d") }; };
+  const { R, lib, ctx, d } = await go("https://spl.polarislibrary.com/polaris/");
+  assert.deepEqual(d.parts.map((p) => [p.term, p.pages, p.count > 0]), [["dvd", 2, true], ["videodisc", 3, false]], "the extra list doesn't raise the number of titles expected");
+  assert.deepEqual((await R.page(lib, d, 3, ctx)).map((r) => [r.id, r.f]), [["30", "d"], ["40", "d"], ["41", "b"]], "the format icon says what it is, a book is left out");
+  assert.deepEqual((await go("https://pac.example.org/polaris/")).d.parts.map((p) => p.term), ["dvd"], "no other catalog is asked more");
+});
+
 test("Onondaga: a DVD option labelled 'DVD - All Libraries' is read as DVD", async () => {
   const R = await load();
   const lib = R.libFromUrl("https://catalog.onlib.org/polaris/");

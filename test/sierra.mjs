@@ -263,7 +263,9 @@ test("Jefferson County, CO: a menu named F holds the m= codes; Richmond, BC: 'Mo
   const rich = webpac(menu([["a", "Book"], ["g", "Movies and TV"], ["m", "Video Game"], ["x", "eVideo"]]), (m) => m === "g" ? { total: 2, row: (i) => i === 1 ? cinRow(1, "b1000001", "Heat") : cinRow(2, "b1000002", "A hoopla film", { call: "", media: "Film" , loc: "Online"}) } : null);
   const lib = R.libFromUrl("https://sierra.yourlibrary.ca"), p = await R.plan(lib, rich);
   assert.deepEqual(p.map((t) => [t.f, t.parts[0].m, t.parts[0].mixed]), [["d", "g", 1]]);
-  assert.deepEqual((await R.page(lib, p[0], 1, rich)).map((r) => r.id), ["b1000001"], "a streaming title is no disc");
+  const got = await R.page(lib, p[0], 1, rich);
+  assert.deepEqual(got.map((r) => r.id), ["b1000001"], "a streaming title is no disc");
+  assert.equal(got.left, 1, "and it's taken off the number of titles the copier expects");
 });
 
 test("Cambridge, ON: the menu's DVD type answers picture books, the discs are under Video", async () => {

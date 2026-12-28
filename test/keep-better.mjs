@@ -54,6 +54,9 @@ ok(["Home Room", "Home Page", "BENTO", "DCL_", "MCML_ALL"].every(n => tidyName(n
   const v = (got, count, had, slug = "x") => validate(many(got, ""), { slug, rec: "r", fmts: { d: { count } } }, had ? { total: had } : undefined).join();
   ok(/1925 titles arrived of 2808/.test(v(1925, 2808, 2805)), "a copy that lost a third of its pages is refused");
   ok(!v(2790, 2808, 2805) && !v(1925, 1930, 2805), "a whole copy passes, and so does a catalog that really shrank");
+  const mix = (got, left) => validate(many(got, ""), { slug: "x", rec: "r", fmts: { d: { count: 13140 }, g: { count: 654 } }, left: { d: left } }).join();
+  ok(/only 3879 unique titles for a catalog of 13794/.test(mix(3879, 0)) && !mix(3879, 9900), "Richmond BC: tapes and streaming titles that were left out don't count as missing");
+  ok(/only 700 unique/.test(mix(700, 13000)), "a reader that no longer recognizes discs is still refused");
   ok(!v(1500, 3000, 1550) && !v(1925, 2808, 0) && !v(1925, 2808, 2805, "accepted"), "overlapping formats, a first copy and guard-accept.json pass");
 }
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

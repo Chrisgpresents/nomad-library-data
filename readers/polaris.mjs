@@ -158,6 +158,9 @@ async function limits(lib, ctx) {
 // (Arlington lists no Blu-ray option but honours TOM=brd), or ignore it (Salt Lake County): plan() tries it once.
 const STD = { b: "TOM=brd", d: "TOM=dvd", g: "TOM=vgm" };
 const TERM = { b: "blu-ray", d: "dvd", g: "video game" };   // the word searched when the PAC has no filter for a format
+// Catalogs whose records mostly don't say "dvd": Seattle's word search found 2,995 of about 18,000 DVDs (12.28.26). These words come
+// from the description ("1 videodisc"). Extra lists, so only for a library named here; each row's format icon says what it is.
+const MORE_TERMS = { "spl.polarislibrary.com": ["videodisc", "videodiscs"] };
 const ICON = /c-title-detail-formats__img[^>]*\balt="([^"]*)"/i;
 // A list that fills the PAC's retrieval limit (1,000 at Arlington, 2,000, 3,000 or 10,000 elsewhere) is read one
 // publication year at a time (12.19.26: Arlington 2015 = 878 DVDs, its whole list stopped at 1,000). That also costs less
@@ -244,6 +247,12 @@ async function partsOf(lib, f, ctx) {
       parts.push({ lim: "TOM=*", term, keep: f, sort: "PD", pages: Math.ceil(r.total / PAGE), count: Math.round(r.total * share * (f === "b" ? 1 : 0.6)) });   // "dvd" and "video game" also find books and soundtracks, more so on older pages than on page 1
       if (r.partial) for (const sort of ["TI", "CALL", "AU_PD"]) parts.push({ lim: "TOM=*", term, keep: f, sort, pages: Math.ceil(r.total / PAGE), count: 0 });
     }
+  }
+  if (f === "d" && parts.some((p) => p.keep)) for (const term of MORE_TERMS[lib.host] || []) {
+    const r = await results(lib, "TOM=*", 1, ctx, true, "PD", term);
+    ctx.log(`  polaris ${lib.host}: the word "${term}" finds ${r.total}`);
+    if (!r.total || ignored(r)) continue;
+    for (const sort of r.partial ? ["PD", "TI", "CALL", "AU_PD"] : ["PD"]) parts.push({ lim: "TOM=*", term, mixed: 1, sort, pages: Math.ceil(r.total / PAGE), count: 0 });   // the same discs again, partly: not more catalog
   }
   PARTS.set(key, parts);
   return parts;

@@ -129,6 +129,7 @@ export function splitTitle(raw) {
 const DISC = /dvd|blu-? ?ray|video ?dis[ck]/i;
 export function rowsOf(t, f, mixed = false, ccClient = "") {
   const rows = [], seen = new Set();
+  rows.left = 0;   // titles on this page that aren't discs: the copier takes them off the number it expects
   for (const b of blocks(t)) {
     const id = b.match(ID)?.[1];
     if (!id || seen.has(id)) continue;
@@ -146,7 +147,7 @@ export function rowsOf(t, f, mixed = false, ccClient = "") {
     const media = [...b.matchAll(/briefcitMedia[\s\S]{0,200}?(?:alt="([^"]*)"|>\s*([^<\s][^<]*)<)/gi)].map((m) => m[1] || m[2] || "").join(" ");
     const calls = items.map((c) => c.slice(0, -1).join(" ")).join(" ");
     const hay = [raw, detail, media, calls].join(" ");
-    if (mixed && !DISC.test(hay)) continue;   // a tape, a 16 mm film, a streaming title
+    if (mixed && !DISC.test(hay)) { rows.left++; continue; }   // a tape, a 16 mm film, a streaming title
     const disc = year(detail) || year(b.match(/<b>\s*((?:1[89]|20)\d\d)\s*<\/b>/)?.[1] || "");
     let cover = (b.match(/<img[^>]*src="(https?:\/\/[^"]*(?:syndetics|contentcafe|chilifresh|amazon|googleusercontent|books\.google|bookcover|jacket|covers?\.)[^"]*)"/i) || [])[1] || "";
     // skins that show the library's own /bookjacket proxy wrap it in a link to the Syndetics cover (Allegheny,

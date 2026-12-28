@@ -386,6 +386,7 @@ async function crawlReader(id, st) {
           if (g.status !== "fulfilled") { log(`  ${id} ${t.key} page ${batch[k]}: ${g.reason?.message}`); return; }
           if (lib._ck) st.ck = lib._ck;
           for (const x of g.value) if (x?.id && x.title && !st.ids.has(String(x.id))) { st.ids.add(String(x.id)); st.rows.push(shapeReader({ ...x, f: x.f || t.f })); }
+          if (g.value.left) { st.left ||= {}; st.left[t.key] = (st.left[t.key] || 0) + g.value.left; }
           done.add(batch[k]); stats.pages++;
         });
         // Arena copies can span days. Use the site's existing [time, row count] batches for "as of".
@@ -605,7 +606,10 @@ function dropFalseGames(rows) {
 }
 function validate(rows, st, prev) {
   const problems = [];
-  const expected = Object.values(st.fmts).reduce((n, v) => n + v.count, 0);
+  // A list of every kind of video counts tapes and streaming titles too, which the reader leaves out: Richmond BC's 3,879 discs
+  // and games were read in full and thrown away 5 times "for a catalog of 13,794" (12.28.26). At most 85% can be left out that
+  // way: beyond that the reader probably no longer recognizes a disc.
+  const expected = Object.entries(st.fmts).reduce((n, [f, v]) => n + v.count - Math.min(st.left?.[f] || 0, Math.floor(v.count * 0.85)), 0);
   if (!rows.length) problems.push("no titles");
   const bad = rows.filter(r => !Array.isArray(r) || r.length !== 15 || !r[0] || !r[1]).length;
   if (bad > rows.length * 0.02) problems.push(`${bad} malformed rows`);

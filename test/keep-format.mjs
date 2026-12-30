@@ -18,4 +18,19 @@ let d = get("lv"); ok(d.full === 100 && d.finished === 1000 && JSON.stringify(d.
 ok(get("no").full === 1000 && !get("no").adds, "without keep nothing changes");
 publishMirror("lv", fresh, 2000); d = get("lv"); ok(d.rows.length === 105 && d.full === 100 && d.adds[0][0] === 2000, "the next refresh keeps them once, same old date");
 publishMirror("lv", [...fresh, row("b505", "g")], 3000); ok(get("lv").rows.length === 105, "a game the catalog does list is not doubled");
+// "moved": a library that changed systems has new record numbers; its discs are matched by barcode, then title and format (Collegedale TN, 12.30.26)
+const cov = u => `https://content.chilifresh.com/?isbn=&upc=${u}&issn=&size=S`, syn = u => `https://syndetics.com/index.aspx?isbn=${u}/MC.GIF&client=x&upc=${u}&type=unbound`;
+const was = Array.from({ length: 100 }, (_, i) => ["9" + i, "Film " + i, "", "d", 2001, i < 50 ? cov(786936000000 + i) : "", 1, 0, "tag" + i, 0, "", 0, 0, "", 0]);
+const now = Array.from({ length: 95 }, (_, i) => [String(i + 950), i < 50 ? "Renamed " + i : "Film " + i, "", "d", 2001, i < 50 ? syn(786936000000 + i) : "", 1, 0, "", 0, "", 0, 0, "", 0]);
+const move = (k, rows, more = {}) => {
+  MIRRORS[k] = { reader: "atriuum.x", prefix: "", moved: true, ...more }; index[k] = {}; index["atriuum.x"] = { rec: "https://new/{id}" };
+  fs.writeFileSync(path.join(OUT, "snap", k + ".json.gz"), zlib.gzipSync(JSON.stringify({ finished: 200, rec: "https://old/{id}", rows: was })));
+  return publishMirror(k, rows, 1000);
+};
+ok(move("polaris.a", now) === true && get("polaris.a").rows.length === 95 && get("polaris.a").rec === "https://new/{id}", "a moved library is filled from its new catalog, with the new links");
+d = get("polaris.a"); ok(d.rows.every((r, i) => r[8] === "tag" + i), "each disc keeps its own tags, also where an old number is now another disc's");
+ok(status.mirrors["polaris.a"].state === "proven" && status.mirrors["polaris.a"].kept === 0.95, "the 80% proof counts the matched discs");
+ok(move("polaris.b", now.slice(0, 70)) === false && get("polaris.b").rows.length === 100, "a new catalog with 70% of the discs is refused, the old copy stays");
+ok(move("polaris.c", now, { moved: false }) === false, "without \"moved\" other record numbers are refused as before");
+publishMirror("polaris.a", now.map(r => [...r]), 2000); ok(get("polaris.a").finished === 2000 && get("polaris.a").rows[7][8] === "tag7", "the next refresh works by number again");
 console.log(`${pass} passed, ${fail} failed`); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(fail ? 1 : 0);

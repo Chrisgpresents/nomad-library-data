@@ -2,9 +2,12 @@
 //   node --test test/carl.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { libFromUrl, plan, page } from "../readers/carl.mjs";
+import { libFromUrl, plan, page, recordTemplate } from "../readers/carl.mjs";
 
 const LIB = libFromUrl("https://handleyregional.tlcdelivers.com/#/search/ls?view=list");
+test("record links use ?section=, which old and new versions both open", () => {
+  assert.equal(recordTemplate(libFromUrl("https://ls2pac.lapl.org/")), "https://ls2pac.lapl.org/?section=resource&resourceid={id}&pageIndex=0&pageSize=10");
+});
 const res = (id, format, shortTitle, year = "2020") => ({ id, rtype: 1, format, shortTitle, publicationDate: { publicationDate: year }, holdingsInformations: [{ onshelf: true }] });
 // recorded from Handley's "video game" search (first hits, trimmed)
 const VIDEO_GAME = [

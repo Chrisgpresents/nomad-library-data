@@ -93,8 +93,10 @@ export async function page(lib, task, n, ctx) {
   return rows;
 }
 
+// "?section=", not "#section=": version 3.7 (Los Angeles, Loudoun, Volusia, Berkeley) shows an empty page for the "#" form;
+// version 5 opens both (14 catalogs opened in a browser, 12.27.26).
 export function recordTemplate(lib) {
-  return lib.base + "/#section=resource&resourceid={id}&pageIndex=0&pageSize=10";
+  return lib.base + "/?section=resource&resourceid={id}&pageIndex=0&pageSize=10";
 }
 
 export async function libraryName(lib, ctx) { return null; }

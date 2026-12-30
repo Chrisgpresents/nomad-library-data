@@ -158,6 +158,9 @@ async function limits(lib, ctx) {
 // (Arlington lists no Blu-ray option but honours TOM=brd), or ignore it (Salt Lake County): plan() tries it once.
 const STD = { b: "TOM=brd", d: "TOM=dvd", g: "TOM=vgm" };
 const TERM = { b: "blu-ray", d: "dvd", g: "video game" };   // the word searched when the PAC has no filter for a format
+// Catalogs whose records mostly don't say "dvd": Seattle's word search found 2,995 of about 18,000 DVDs (12.28.26). These words come
+// from the description ("1 videodisc"). Extra lists, so only for a library named here; each row's format icon says what it is.
+const MORE_TERMS = { "spl.polarislibrary.com": ["videodisc", "videodiscs"] };
 const ICON = /c-title-detail-formats__img[^>]*\balt="([^"]*)"/i;
 // A list that fills the PAC's retrieval limit (1,000 at Arlington, 2,000, 3,000 or 10,000 elsewhere) is read one
 // publication year at a time (12.19.26: Arlington 2015 = 878 DVDs, its whole list stopped at 1,000). That also costs less
@@ -195,6 +198,10 @@ async function partsOf(lib, f, ctx) {
   // DVD filter was skipped (12.24.26, 11,911 titles -> 5,982). A page whose format icons are nearly all this format proves the filter works.
   const proven = (r) => { const icons = r.html.split(ROW).slice(1).map((x) => (x.match(ICON) || [])[1] || ""); return f !== "v" && icons.length > 0 && icons.filter((a) => iconFormat(a) === f).length >= icons.length * 0.9; };
   const ignored = (r) => (!!all.ids && ids(r.html) === all.ids) || (all.total >= 5000 && r.total >= all.total * 0.9 && !(r_isCap(all.total) && proven(r)));
+  // A code the menu doesn't list can answer some other list instead: Cobleskill NY gives the same 42,898 books and e-books for
+  // dvd, brd and vgm (not its "all formats" list, so the tests above miss it), and 39,000 books were copied as Blu-rays (12.27.26).
+  const FITS = f === "g" ? /game|software/i : /dvd|blu-?ray|4k|uhd|video|dis[ck]|movie|film/i;
+  const other = (r) => { const icons = r.html.split(ROW).slice(1).map((x) => (x.match(ICON) || [])[1] || "").filter(Boolean); return f !== "v" && icons.length >= 20 && icons.filter((a) => FITS.test(a) && !/music/i.test(a)).length < icons.length * 0.1; };
   const queue = [...(lim[f] || [])];
   const listed = f === "v" || Object.values(lim).flat().some((v) => v.toLowerCase().replace(/\bnot\b.*$/, "").includes(STD[f].toLowerCase()));   // "(TOM=dvd) not (TOM=brd)" lists dvd only
   if (!listed) queue.push(STD[f]);
@@ -205,6 +212,7 @@ async function partsOf(lib, f, ctx) {
     // (Edison NJ, 12.22.26: 14 s per search; its 43,991 DVDs were missed and only 5,511 found by the word "dvd")
     if (!r.total && (lim[f] || []).includes(l)) r = await results(lib, l, 1, ctx, true);
     if (!r.total) continue;
+    if (!(lim[f] || []).includes(l) && l === STD[f] && other(r)) { ctx.log(`  polaris ${lib.host}: ${l} isn't in the menu and lists other things, skipped`); continue; }
     if (ignored(r)) {
       const or = l.match(/^\(([^)]*)\)(.*)$/);   // OR not honoured here: one search per code
       if (or) queue.unshift(...or[1].split(/\s+OR\s+/i).map((c) => c.trim() + or[2]));
@@ -239,6 +247,12 @@ async function partsOf(lib, f, ctx) {
       parts.push({ lim: "TOM=*", term, keep: f, sort: "PD", pages: Math.ceil(r.total / PAGE), count: Math.round(r.total * share * (f === "b" ? 1 : 0.6)) });   // "dvd" and "video game" also find books and soundtracks, more so on older pages than on page 1
       if (r.partial) for (const sort of ["TI", "CALL", "AU_PD"]) parts.push({ lim: "TOM=*", term, keep: f, sort, pages: Math.ceil(r.total / PAGE), count: 0 });
     }
+  }
+  if (f === "d" && parts.some((p) => p.keep)) for (const term of MORE_TERMS[lib.host] || []) {
+    const r = await results(lib, "TOM=*", 1, ctx, true, "PD", term);
+    ctx.log(`  polaris ${lib.host}: the word "${term}" finds ${r.total}`);
+    if (!r.total || ignored(r)) continue;
+    for (const sort of r.partial ? ["PD", "TI", "CALL", "AU_PD"] : ["PD"]) parts.push({ lim: "TOM=*", term, mixed: 1, sort, pages: Math.ceil(r.total / PAGE), count: 0 });   // the same discs again, partly: not more catalog
   }
   PARTS.set(key, parts);
   return parts;
@@ -289,6 +303,10 @@ export async function page(lib, task, n, ctx) {
   if (!part) return [];
   const { html } = await results(lib, part.lim, local, ctx, false, part.sort || "PD", part.term || "*");
   const blocks = html.split(ROW).slice(1);
+  // An answer without titles in the middle of a list is a failed page, not an empty one: it's asked again later. Counted as
+  // read, 70 pages in a row went missing at Eastern Shore MD (28,050 titles -> 19,255, 12.28.26). Only the last page may be
+  // empty, when the list got shorter while it was being read.
+  if (!blocks.length && !(local > 1 && local === part.pages)) throw new Error(`page ${local} of ${part.pages} came back without titles`);
   const rows = [];
   for (const b of blocks) {
     const cn = b.match(/title\.aspx\?[^"]*?\bcn=(\d+)/i);

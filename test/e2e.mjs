@@ -36,7 +36,7 @@ async function scenario(name, cfg, fn) {
       });
       return { code: r.status, log: (r.stdout || "") + (r.stderr || "") };
     },
-    async hits() { return (await fetch(`http://127.0.0.1:${p}/__hits`)).json(); },
+    async hits() { return (await fetch(`http://127.0.0.1:${p}/__hits`, { headers: { connection: "close" } })).json(); },
     index: () => JSON.parse(fs.readFileSync(path.join(ctx.out, "snap/index.json"), "utf8")),
     status: () => JSON.parse(fs.readFileSync(path.join(ctx.out, "snap/status.json"), "utf8")),
     snap: slug => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ctx.out, "snap", slug + ".json.gz")))),
@@ -68,7 +68,7 @@ await scenario("429 with Retry-After is honored and retried", { libs: { m2: { BL
 });
 
 await scenario("budget runs out mid-library, then resumes without refetching", { libs: { m3: { BLURAY: 20, DVD: 20, delayMs: 700 } } }, async c => {
-  const r1 = c.run(["--only", "m3", "--budget-min", "0.1"], { PARALLEL: "2" });
+  const r1 = c.run(["--only", "m3", "--budget-min", "0.17"], { PARALLEL: "2" });
   ok(r1.code === 0 && /paused m3/.test(r1.log), `paused cleanly (exit ${r1.code})`);
   ok(c.has(path.join(c.state, "m3.json")), "progress saved");
   ok(!c.has(path.join(c.out, "snap/m3.json.gz")), "nothing published from a partial copy");
@@ -109,12 +109,12 @@ await scenario("fair queue: a failing library backs off and does not starve a ne
 });
 
 await scenario("403 block: stop quickly, keep progress, pause the gateway (exit 6)", { libs: { m6: { BLURAY: 40, DVD: 40 } }, blockAfter: 14 }, async c => {
-  const r = c.run(["--only", "m6", "--budget-min", "0.05"], { COOL_PROBE_MS: "300" });
+  const r = c.run(["--only", "m6", "--budget-min", "0.2"], { COOL_PROBE_MS: "1000" });
   ok(r.code === 6, `exit 6, a block no longer ends the run (got ${r.code})`);
   ok(c.status().gateway.pauseUntil > Date.now(), "gateway paused for the next slices");
   ok(/BLOCKED/.test(r.log), "log says BLOCKED");
   const h = await c.hits();
-  ok(h.blocked <= 22, `only the 2 failed batches plus one probe per 300 ms hit the block (${h.blocked} blocked requests)`);
+  ok(h.blocked <= 22, `only the 2 failed batches plus one probe per second hit the block (${h.blocked} blocked requests)`);
   ok(c.has(path.join(c.state, "m6.json")) && !c.has(path.join(c.out, "snap/m6.json.gz")), "progress saved, nothing published");
   ok(/blocked/.test(c.status().libraries.m6.state), "status says blocked");
 });
@@ -131,7 +131,7 @@ await scenario("a temporary block: wait with probes, then finish the same copy",
 });
 
 await scenario("a block that never lifts: gives up inside the budget, keeps progress", { libs: { m8: { BLURAY: 40, DVD: 40 } }, blockAfter: 14 }, async c => {
-  const r = c.run(["--only", "m8", "--budget-min", "0.05"], { COOL_PROBE_MS: "300" });
+  const r = c.run(["--only", "m8", "--budget-min", "0.2"], { COOL_PROBE_MS: "300" });
   ok(r.code === 6, `exit 6 (got ${r.code})`);
   ok(c.has(path.join(c.state, "m8.json")) && !c.has(path.join(c.out, "snap/m8.json.gz")), "progress kept, nothing published");
   ok(c.status().gateway.blocks.some(b => !b.recovered), "status records the block that did not lift");

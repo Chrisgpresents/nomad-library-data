@@ -497,5 +497,6 @@
   "reader": "evergreen.catalog.kentonlibrary.org",
   "url": "https://catalog.kentonlibrary.org/",
   "prefix": "S184C"
- }
+ },
+ "polaris.collegedale.librarycatalog.info_1-1033-0-0-6": {"reader": "atriuum.katielambpl.booksys.net_klpl", "url": "https://katielambpl.booksys.net/opac/klpl/index.html", "prefix": "", "moved": true}
 }

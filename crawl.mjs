@@ -831,6 +831,19 @@ function guardCopy(slug, rows, sc, { old = publishedCopy(slug), titles = true, s
 function publishMirror(bc, rows, when = Date.now()) {
   const m = MIRRORS[bc], file = path.join(OUT, "snap", bc + ".json.gz");
   let old = null; try { old = JSON.parse(zlib.gunzipSync(fs.readFileSync(file))); } catch {}
+  // moved: the library changed systems, so its record numbers changed too (Collegedale TN went from Polaris to Atriuum,
+  // 12.30.26). At the first switch the old rows get the new number of the same disc, by its barcode in the cover link or
+  // else by title and format. The proof, covers, tags and holds below then work as always; a title without a match counts as missing.
+  if (m.moved && old?.rows?.length && index[bc]?.src !== m.reader) {
+    const upc = r => (String(r[5] || "").match(/(?:[?&]upc=|^~[^~]*~)0*(\d{10,14})(?!\d)/) || [])[1];
+    const key = r => r[3] + "|" + `${r[1]}${r[2] || ""}`.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+    const byUpc = new Map(), byTitle = new Map(), used = new Set();
+    for (const r of rows) { const u = upc(r); if (u && !byUpc.has(u)) byUpc.set(u, r[0]); if (!byTitle.has(key(r))) byTitle.set(key(r), []); byTitle.get(key(r)).push(r[0]); }
+    const strip0 = m.strip ? new RegExp(m.strip) : null, idOf = id => m.prefix + (strip0 ? String(id).replace(strip0, "") : id), got = new Map();
+    for (const r of old.rows) { const id = byUpc.get(upc(r)); if (id !== undefined && !used.has(id)) { used.add(id); got.set(r, id); } }
+    for (const r of old.rows) if (!got.has(r)) { const id = (byTitle.get(key(r)) || []).find(x => !used.has(x)); if (id !== undefined) { used.add(id); got.set(r, id); } }
+    old = { ...old, rows: old.rows.map(r => [got.has(r) ? idOf(got.get(r)) : "gone:" + r[0], ...r.slice(1)]) };
+  }
   // holds: a catalog that shows none in its result list keeps the last count BiblioCommons gave us
   const oldHolds = new Map((old?.rows || []).map(r => [r[0], r[7]]));
   // genres: BiblioCommons tagged titles from their subjects (TV, documentary, foreign, family...); the catalog

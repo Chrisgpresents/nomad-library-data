@@ -40,6 +40,8 @@ a catalog whose result list shows none keeps the last count BiblioCommons gave. 
   found 57 more catalogs), and matching record numbers against the reader copies we already held.
 - One catalog can fill several BiblioCommons libraries (a consortium). `strip` (Sierra: `"^b"`) removes what the catalog
   puts in front of its record number.
+- `"moved": true` = the library changed systems, so its record numbers are new (Collegedale TN, Polaris to Atriuum, 12.30.26). The old id
+  stays and is filled from the new catalog; at the first switch discs are matched by barcode, then title and format, for the same 80% proof.
 - **A mirror must prove itself the first time** (`publishMirror`): the catalog has to hold at least 80% of the titles
   BiblioCommons listed, under the same record numbers, and be at most 1.6x the size. If not, the old copy stays and
   `status.json` `mirrors.<slug>` says `refused` with the numbers. A new mirror is filled at once from a reader copy that

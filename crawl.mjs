@@ -294,7 +294,7 @@ async function egWait(host, url) {
   return s;
 }
 function egRest(s, why) { s.strikes = (s.strikes || 0) + 1; s.hold = Date.now() + EG_HOLD_MS(s.strikes); egSave(); log(`::warning::evergreen ${s.hosts.join(", ")}: ${why}, resting until ${new Date(s.hold).toISOString()}`); }
-function readerCtx(host, sys = "") {
+function readerCtx(host, sys = "", copy = {}) {
   if (sys === "evergreen") return {
     log,
     async fetch(url, init = {}) {
@@ -309,7 +309,7 @@ function readerCtx(host, sys = "") {
       throw Object.assign(new Error(`HTTP ${r.status} from ${new URL(url).host}`), { permanent: true });
     },
   };
-  return { log, fetch: (url, init = {}) => polite.request(host, url, init) };
+  return { log, fetch: (url, init = {}) => polite.request(host, url, init, copy) };
 }
 // 4K Ultra HD discs are Blu-rays with "4K" in the platform field (films have no platform), so the row layout stays the
 // same (nomad-library #20). x.raw = the catalog's own title line, x.type = its format name, before any tidying.
@@ -336,7 +336,7 @@ function shapeReader(x) {
 async function crawlReader(id, st) {
   const R = await readerFor(id);
   st.url = st.url || urls.get(id) || index[id]?.url || "";
-  const lib = readerLib(R, id, st.url), ctx = readerCtx(lib.host, R.system);
+  const lib = readerLib(R, id, st.url), ctx = readerCtx(lib.host, R.system, { resuming: !!st.plan });
   // a reader that looks covers up record by record (Sierra's cut-off UPCs) skips titles whose mirror copy already has a
   // working cover (published copy or seed), and stops looking a minute before the slice's time budget
   ctx.deadline = DEADLINE;

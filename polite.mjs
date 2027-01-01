@@ -169,7 +169,7 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
     })().finally(() => robotsBusy.delete(host)));
     await robotsBusy.get(host);
   }
-  async function request(host, url, init = {}) {
+  async function request(host, url, init = {}, { resuming = false } = {}) {
     const ks = await keys(host);
     await robots(host, new URL(url).origin, ks);
     const u = new URL(url), mine = load().robots[host]?.mine;
@@ -190,14 +190,16 @@ export function makePolite({ file, fetch: F, lookup = async () => [], log = () =
       }
       if (r) {
         if (r.ok || (init.redirect === "manual" && r.status >= 300 && r.status < 400)) { good(host, ks); return r; }
+        if (r.status === 403) bump("http403");
+        else if (r.status === 429) bump("http429");
+        else if (r.status >= 500) bump("http5xx");
         const ra = retryAfterMs(r, t1);
-        if (r.status === 429 || (r.status === 503 && ra) || (r.status === 403 && answered.has(host))) {
-          bump(r.status === 429 ? "http429" : r.status === 403 ? "http403" : "http5xx");
+        // A saved plan means the catalog already answered in an earlier slice (Gold Coast, 12.10.26).
+        if (r.status === 429 || (r.status === 503 && ra) || (r.status === 403 && (resuming || answered.has(host)))) {
           throw rest(ks, host, `refused us (HTTP ${r.status})`, REFUSED, ra);
         }
         err = new Error(`HTTP ${r.status} from ${host}`);
         if (r.status < 500) throw Object.assign(err, { permanent: true });   // a missing page or a closed door is an answer, not trouble
-        bump("http5xx");
       }
       if (attempt === 0) { bump("retries"); continue; }
       const n = (fails.get(host) || 0) + 1; fails.set(host, n);

@@ -8,7 +8,6 @@ export const system = "enterprise";
 // 300 titles a page (12.19.26, was 100): a third of the list requests for the same shelf. A server that hands out
 // fewer is noticed and read on from where it stopped. Availability goes in the address, so it stays at 100 ids a call.
 const PS = 300, AV = 100;
-const LANG = "en_US";
 
 // ---------- library identity ----------
 export function libFromUrl(url) {
@@ -17,18 +16,18 @@ export function libFromUrl(url) {
   const host = u.hostname.toLowerCase();
   const segs = u.pathname.split("/").filter(Boolean);
   const ci = segs.indexOf("client");
-  let profile = "default";
+  let locale = "en_US", profile = "default";
   if (ci >= 0) {
     const r = segs.slice(ci + 1);
     if (r[0] === "rss" && r[1] === "hitlist" && r[2]) profile = r[2];
-    else if (/^[a-z]{2}_[A-Z]{2}$/.test(r[0] || "") && r[1]) profile = r[1];
+    else if (/^[a-z]{2}_[A-Z]{2}$/.test(r[0] || "") && r[1]) [locale, profile] = r;
     else if (r[0] && !/^(assets|search|rss|ctx|custom|ws|css)$/i.test(r[0])) profile = r[0];
   } else if (!/\.ent\.sirsi\.net$|sirsi|enterprise/i.test(host) && !segs.length) {
     // bare host of a non-sirsi domain: still a possible Enterprise catalog, caller decides
   }
   profile = decodeURIComponent(profile).replace(/[^A-Za-z0-9._-]/g, "-");
   const id = `${system}.${host}_${profile.toLowerCase()}`.replace(/[^a-z0-9._-]/g, "-");
-  return { id, host, base: `https://${u.host.toLowerCase()}/client/${LANG}/${profile}`, profile };
+  return { id, host, base: `https://${u.host.toLowerCase()}/client/${locale}/${profile}`, profile };
 }
 
 // ---------- helpers ----------
@@ -120,11 +119,13 @@ export async function plan(lib, ctx) {
   let html = await getText(ctx, `${lib.base}/search/results?qu=&ps=2`);
   let facets = parseFacets(html);
   if (!facets.length && lib.profile === "default") {
-    // a bare address (no /client/en_US/<profile>): the site's front door redirects to its real profile
-    const r = await ctx.fetch(new URL(lib.base).origin + "/");
-    const m = String(r.url || "").match(/\/client\/([a-z]{2}_[A-Z]{2})\/([^/?#]+)/);
-    if (m && m[2] !== "default") {
-      lib.base = `${new URL(lib.base).origin}/client/${m[1]}/${m[2]}`;
+    // The front door can redirect to a different locale even when the profile is still "default".
+    const origin = new URL(lib.base).origin;
+    const r = await ctx.fetch(origin + "/");
+    const m = new URL(r.url || "/", origin).pathname.match(/\/client\/[a-z]{2}_[A-Z]{2}\/[^/]+/);
+    const base = m && origin + m[0];
+    if (base && base !== lib.base) {
+      lib.base = base;
       html = await getText(ctx, `${lib.base}/search/results?qu=&ps=2`);
       facets = parseFacets(html);
     }

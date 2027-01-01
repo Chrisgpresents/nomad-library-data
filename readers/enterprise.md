@@ -6,8 +6,10 @@
 - **12.19.26: 300 titles a page** (Colchester: 300 rows in 1.7 s, the same as 100), availability still 100 ids a call and
   only for titles that are kept and not already copied under another format. Requests per 300 titles: 4, was 6; a
   library that files every disc under two formats: 5 per 600, was 12. A server that answers fewer rows is read on from there.
-- Results: `{base}/search/results?qu=&qf=<facet>&ps=300&rw=<offset>`. `base` = `https://host/client/en_US/<profile>`
-  (profile matters: default, FPL, als, boone; `/client/boone` redirects to `/client/en_US/boone`). `qu=` (empty) lists
+- Results: `{base}/search/results?qu=&qf=<facet>&ps=300&rw=<offset>`. `base` = `https://host/client/<locale>/<profile>`.
+  Keep the pasted locale and profile (e.g. Brisbane's `en_AU/eLibCat`) for searches, availability and record links.
+  Links without a locale start with `en_US` (e.g. `/client/boone` becomes `/client/en_US/boone`).
+  The host and profile still identify the library across locales. `qu=` (empty) lists
   the whole catalog (`qu=*` returns 0). `rw` is a 0-based offset and `ps` is honoured (100 and 300 tested; 1000 gives 999).
   `ps=1` makes the server 302 to the record, so plan() uses `ps=2`. Order is stable across pages (0 dups on 400-row samples).
 - Facets: same page lists every facet value with its count (`navigatorclick?qf=...` + `navigatorCount`), complete lists.

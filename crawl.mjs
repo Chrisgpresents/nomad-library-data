@@ -766,8 +766,9 @@ const noShelf = rows => { let n = 0; for (const r of rows) if (r[6]) n++; return
 // next refresh (Chicago waited 17 days for its 1,079 foreign films), and says so when it has no shelf status
 function repairMirror(bc, G) {
   if (isReader(bc)) return 0;      // an old id of a library we read: its copy is taken as it is
-  const seed = seedCovers(bc), tags = seedTags(bc), file = path.join(OUT, "snap", bc + ".json.gz");
+  const file = path.join(OUT, "snap", bc + ".json.gz");
   if (DRY || !fs.existsSync(file)) return 0;
+  const seed = seedCovers(bc), tags = seedTags(bc);
   const d = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
   let n = 0, tagged = [];
   // the 12.18.26 cover repair blanked links that carry the library's own account when we have none for it (Newmarket,
